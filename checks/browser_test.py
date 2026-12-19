@@ -49,7 +49,7 @@ def java_runtime(jdk):
             candidates.extend(sorted(directory.glob("*/bin/" + name)))
     for exe in candidates:
         if exe.is_file():
-            info = subprocess.run([exe, "-version"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            info = subprocess.run([exe, "-XX:+UseSerialGC", "-Xmx96m", "-version"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                   timeout=10, env=ENV, creationflags=HIDDEN)
             version = re.search(rb'version "(\d+)([^"]*)"', info.stdout)
             if version and int(version[1]) >= 21 and info.returncode == 0:
@@ -60,7 +60,7 @@ def java_runtime(jdk):
 @contextmanager
 def temporary_server(java, ollama=False):
     require((ROOT / JAR).is_file(), "缺少独立版工作台 JAR")
-    args = [java, "-jar", JAR, "--port", "0", "--temporary"]
+    args = [java, "-XX:+UseSerialGC", "-Xmx192m", "-jar", JAR, "--port", "0", "--temporary"]
     if ollama:
         args.append("--ollama")
     proc = subprocess.Popen(args, cwd=ROOT, env=ENV, creationflags=HIDDEN,
@@ -118,7 +118,7 @@ class Session:
     def page(self):
         p = self.ctx.new_page()
         p.on("pageerror", lambda error: self.errors.append(error.name))
-        p.goto(self.origin + "/")
+        p.goto(self.origin + "/tickets")
         expect(p.locator("#prompt")).to_be_enabled()
         expect(p.locator("#notice")).to_be_hidden()
         return p

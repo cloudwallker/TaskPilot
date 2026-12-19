@@ -124,7 +124,7 @@ final class AgentPlanner {
             if(!fn.path("name").isTextual() || !fn.path("arguments").isObject()) return response();
             return response(call(fn.path("name").asText(),JSON.writeValueAsString(fn.get("arguments"))));
         }
-        private static final class Limited implements HttpResponse.BodySubscriber<byte[]> {
+        static final class Limited implements HttpResponse.BodySubscriber<byte[]> {
             private final HttpResponse.BodySubscriber<byte[]> sink=HttpResponse.BodySubscribers.ofByteArray();
             private Flow.Subscription sub;
             private int remaining=32768;

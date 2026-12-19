@@ -148,7 +148,7 @@ public final class AgentTest {
     private static void verifyRecovery(Path dir) throws Exception {
         String exe = System.getProperty("os.name").startsWith("Windows") ? "java.exe" : "java";
         String java=Path.of(System.getProperty("java.home"),"bin",exe).toString();
-        var child=new ProcessBuilder(java,"-Dtaskpilot.test.dir="+dir,"-Dfile.encoding=UTF-8",
+        var child=new ProcessBuilder(java,"-XX:+UseSerialGC","-Xmx96m","-Dtaskpilot.test.dir="+dir,"-Dfile.encoding=UTF-8",
                 "-cp",System.getProperty("java.class.path"),AgentTest.class.getName(),"isolated").inheritIO().start();
         if (!child.waitFor(30,TimeUnit.SECONDS)) {
             child.destroyForcibly().waitFor();

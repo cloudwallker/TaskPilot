@@ -16,7 +16,7 @@ STANDALONE = BASE / "standalone"
 APP = STANDALONE / "app"
 LOCK = STANDALONE / "dependencies.sha256"
 EXE = ".exe" if os.name == "nt" else ""
-OPTS = ["-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8"]
+OPTS = ["-Xms16m", "-Xmx224m", "-XX:+UseSerialGC", "-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8"]
 ENV = os.environ.copy()
 for key in ("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "JDK_JAVAC_OPTIONS", "_JAVA_OPTIONS", "CLASSPATH"):
     ENV.pop(key, None)
@@ -38,7 +38,7 @@ def find_jdk(specified):
         tools = [home / "bin" / (name + EXE) for name in ("java", "javac", "jar")]
         if not all(p.is_file() for p in tools):
             continue
-        proc = subprocess.run([tools[1], "-version"], env=ENV, capture_output=True)
+        proc = subprocess.run([tools[1], "-J-XX:+UseSerialGC", "-J-Xmx96m", "-version"], env=ENV, capture_output=True)
         match = re.search(rb"javac (\d+)", proc.stdout + proc.stderr)
         if proc.returncode == 0 and match and int(match[1]) >= 21:
             return tools
@@ -96,13 +96,13 @@ def build(options):
              "-proc:none", "-sourcepath", classes, "-cp", cp, "-d", classes, *sources], tmp)
         shutil.copytree(BASE / "src/main/resources", classes, dirs_exist_ok=True)
         (classes / "web").mkdir()
-        for name in ("app.js", "index.html", "style.css"):
+        for name in ("app.js", "index.html", "style.css", "agent.html", "agent.js", "agent.css"):
             shutil.copyfile(BASE / "web" / name, classes / "web" / name)
         manifest = tmp / "MANIFEST.MF"
         manifest.write_text("Manifest-Version: 1.0\nMain-Class: dev.taskpilot.Workbench\nClass-Path: "
                             + " ".join("lib/" + f.name for f in libs) + "\n\n", encoding="ascii")
         archive = tmp / "taskpilot.jar"
-        run([jar, "--create", "--file", archive, "--manifest", manifest,
+        run([jar, "-J-XX:+UseSerialGC", "-J-Xmx128m", "--create", "--file", archive, "--manifest", manifest,
              "--date=2026-12-19T00:00:00Z", "-C", classes, "."], tmp)
         run([java, *OPTS, "-jar", archive, "--help"], tmp)
         if options.test:
@@ -112,7 +112,7 @@ def build(options):
             test_classes.mkdir()
             run([javac, *("-J" + opt for opt in OPTS), "--release", "21", "-encoding", "UTF-8",
                  "-proc:none", "-sourcepath", test_classes, "-cp", archive, "-d", test_classes, *tests], tmp)
-            for entry in ("AgentTest", "SessionTest", "AgentRouteTest", "AgentPlannerTest", "AgentServerTest"):
+            for entry in ("AgentTest", "AgentLoopTest", "WorkspaceTest", "SessionTest", "AgentRouteTest", "AgentPlannerTest", "AgentServerTest"):
                 if not (test_classes / "dev/taskpilot" / (entry + ".class")).is_file():
                     raise SystemExit(f"缺少 {entry}，无法完成回归测试。")
                 print("正在测试 " + entry, flush=True)

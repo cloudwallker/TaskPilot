@@ -295,3 +295,5 @@ dialog::backdrop, .veil { background: #15243f52; }
 @media (prefers-reduced-motion: reduce) {
   *, .engine.waiting::before { animation: none !important; transition: none !important; }
 }
+#agentLink { color:#3057d6; white-space:nowrap; text-decoration:none; font-size:12px; }
+@media(max-width:490px){#agentLink{font-size:0}#agentLink:before{content:"←";font-size:17px}}

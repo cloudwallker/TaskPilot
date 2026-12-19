@@ -18,14 +18,14 @@ if not exist "%~dp0standalone\app\taskpilot.jar" (
   goto failed
 )
 echo 请在浏览器中打开下方本机地址。按 Ctrl+C 停止工作台。
-"%WORK_JAVA%" -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -jar "%~dp0standalone\app\taskpilot.jar" %*
+"%WORK_JAVA%" -XX:+UseSerialGC -Xms16m -Xmx256m -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -jar "%~dp0standalone\app\taskpilot.jar" %*
 if errorlevel 1 goto failed
 exit /b 0
 
 :check
 if defined WORK_JAVA exit /b 0
 if not exist "%~1" exit /b 0
-"%~1" -XshowSettings:properties -version 2>&1 | findstr /R /C:"java.specification.version = 2[1-9]$" /C:"java.specification.version = [3-9][0-9]$" >nul
+"%~1" -XX:+UseSerialGC -Xmx96m -XshowSettings:properties -version 2>&1 | findstr /R /C:"java.specification.version = 2[1-9]$" /C:"java.specification.version = [3-9][0-9]$" >nul
 if not errorlevel 1 set "WORK_JAVA=%~1"
 exit /b 0
 

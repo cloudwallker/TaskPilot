@@ -54,7 +54,7 @@ public final class AgentServerTest {
     private JsonNode state() throws Exception { return api("state", null, 200); }
 
     private void boundaries() throws Exception {
-        for (String file : List.of("/", "/index.html", "/style.css", "/app.js")) {
+        for (String file : List.of("/", "/agent.html", "/agent.css", "/agent.js", "/tickets", "/index.html", "/style.css", "/app.js")) {
             var r = request(file, null, null, null);
             check(r.statusCode() == 200 && r.body().equals("fixture"), "固定资源 " + file);
         }
@@ -190,7 +190,7 @@ public final class AgentServerTest {
 
     public static void main(String[] args) throws Exception {
         Path tmp = Files.createTempDirectory("work-ui-check-");
-        var fixtures = List.of("index.html","app.js","style.css");
+        var fixtures = List.of("index.html","app.js","style.css","agent.html","agent.js","agent.css");
         int total = 0;
         try (var client = HttpClient.newBuilder().proxy(ProxySelector.of(null))
                 .version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(4)).build()) {

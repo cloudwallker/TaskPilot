@@ -38,7 +38,7 @@ def run(tmp):
         target.replace(meta)
     def start():
         nonlocal p,port
-        p=subprocess.Popen([java,"-Dfile.encoding=UTF-8","-Dstdout.encoding=UTF-8","-Dtaskpilot.data.dir="+str(tmp/"store"),
+        p=subprocess.Popen([java,"-XX:+UseSerialGC","-Dfile.encoding=UTF-8","-Dstdout.encoding=UTF-8","-Dtaskpilot.data.dir="+str(tmp/"store"),
                             "-Xmx180m","-jar",str(jar),"--port","0"],cwd=tmp,env=env,
                             stdout=subprocess.PIPE,stderr=subprocess.STDOUT,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
         for _ in range(9):

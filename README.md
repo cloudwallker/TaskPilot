@@ -1,60 +1,52 @@
 # TaskPilot
 
-An approval-driven workflow agent for internal service tickets.
+A Java agent runtime for multi-step tasks and verifiable tool use.
 
-**Turn a request into a reviewable proposal. If the response disappears after submission, recover the original receipt without sending a second ticket.**
+**Ask a question that spans documents, inspect the calculation, then ask a follow-up. TaskPilot keeps the supporting passages and tool results together.**
 
-English | [中文](README_ZH.md) · [Quick start](#quick-start) · [Execution model](#execution-model) · [Verification](#verification)
+English | [中文](README_ZH.md) · [Quick start](#quick-start) · [Architecture](#architecture) · [Approval workflow](#approval-workflow)
 
-![TaskPilot showing a ticket proposal, selected tool and zero writes](assets/approval.png)
+![A local model retrieves two passages and calculates a monthly charge in TaskPilot](assets/agent.png)
 
-The approval card shows the queue and subject. The inspector shows which tools were available and how many writes reached the ticket service.
+The example uses synthetic data. The agent retrieves 36 hours of usage and an hourly rate of 8.5, then calls the calculator to get 306. The trace separates model requests from tool invocations.
 
 ## Quick start
 
-Use JDK 21 and Maven 3.9. The first build downloads dependencies.
+Use JDK 21 and Maven 3.9. The first build downloads dependencies. Enable multi-step planning with a running local Ollama instance and an installed `qwen3:1.7b` model.
 
 ```sh
 mvn package
-java -jar target/taskpilot.jar --temporary --port 0
+java -jar target/taskpilot.jar --ollama --temporary --port 0
 ```
 
-Open the loopback URL printed in the terminal. The JAR includes the web UI. The interface and example requests are in Chinese.
+Open the printed loopback URL. The UI and built-in materials are in Chinese. Omit `--ollama` for direct tool mode without model inference.
 
-1. Send `给 IT 建一张 demo-42 工单`. Check that the write count stays at zero.
-2. Leave simulated reply loss enabled. Confirm once. The ledger enters `UNKNOWN` while the ticket count becomes one.
-3. Use the receipt lookup action. It should recover `T-1` in a fresh database. Repeat the lookup or refresh and verify that the count stays at one.
+1. Pick **跨资料计算** and send the suggested question. Open a source chip to inspect the original paragraph.
+2. Ask `把上面算出的费用平均分成 3 份，用计算器算每一份。` The expected share is 102.
+3. Add your own UTF-8 TXT, Markdown or CSV file. In tool mode, `D3|hours` summarizes the hours column of the included table.
 
-## Execution model
+## Architecture
 
-| Component | Responsibility |
+| Component | What it owns |
 | --- | --- |
-| [ToolCatalog](src/main/java/dev/taskpilot/ToolCatalog.java) | Filters by permission and ranks up to two definitions within a 640-byte UTF-8 JSON budget. |
-| [AgentPlanner](src/main/java/dev/taskpilot/AgentPlanner.java) | Checks one proposed call against allowed tools and explicit queue and subject values. |
-| [GuardedWrite](src/main/java/dev/taskpilot/GuardedWrite.java) | Binds the approved payload to a tenant, actor, task and step. An atomic state transition claims the write. |
-| [Ledger](src/main/java/dev/taskpilot/Ledger.java) | Stores operation state in H2. The simulated ticket service has a separate database. |
+| [AgentWorkspace](src/main/java/dev/taskpilot/AgentWorkspace.java) | H2 conversations, persisted steps, cancellation, up to four recent successful exchanges and their source references. |
+| [AgentLoop](src/main/java/dev/taskpilot/AgentLoop.java) | Repeats one decision and observation at a time. Enforces duplicate, citation, tool-count and time limits. |
+| [OllamaAgent](src/main/java/dev/taskpilot/OllamaAgent.java) | Requests an action and a string argument via a constrained JSON schema. The model can finish without calling a tool. |
+| [AgentTools](src/main/java/dev/taskpilot/AgentTools.java) | Six read-only tools for search, passage lookup, listing, decimal arithmetic, time zones and CSV statistics. |
+| [KnowledgeIndex](src/main/java/dev/taskpilot/KnowledgeIndex.java) | BM25 over Chinese character pairs and Latin terms. Returns up to three passages with stable document and paragraph IDs. |
 
-The model can propose a ticket. A separate user action approves it. An interrupted send triggers a lookup by operation ID and payload. If a unique receipt cannot be established, the operation pauses for review. This deliberately trades automatic retries for fewer duplicate writes.
+The browser consumes server-sent events for start, completed steps and finish. Each general run has a six-tool limit and a 120-second budget. A valid citation establishes that a passage exists. Check important conclusions against the original text.
 
-## Verification
+## Approval workflow
 
-```sh
-python checks/package_test.py
-python build.py --test
-python checks/planner_eval.py --acceptance
-python checks/durability.py
-```
+Open **工单审批** to try a separate Spring AI tool path. Send `给 IT 建一张 demo-42 工单` and review the [proposal](assets/approval.png). Only a separate confirmation may send it. With reply loss enabled, use receipt lookup to reconcile the original operation. If no unique receipt is available, the operation pauses for review.
 
-The first check moves a copy of the Maven JAR into an empty directory. The Python build uses JDK 21 and verifies 13 runtime dependencies against [the checksum list](standalone/dependencies.sha256) in the local Maven cache. It produces `standalone/app/taskpilot.jar` and its adjacent `lib` directory. Use Python 3.9+ and set `JAVA_HOME` to the JDK.
+[GuardedWrite](src/main/java/dev/taskpilot/GuardedWrite.java) binds each operation to tenant, actor, task and step. [Ledger](src/main/java/dev/taskpilot/Ledger.java) uses a conditional database update to claim the write. Ticket records live in a separate simulated H2 service. Ticket status and history read current records. The other five ticket queries return labeled examples.
 
-The Java suites exercise permission changes, 12 concurrent confirmations, interrupted processes and 111 routing cases. The evaluator uses three fixed sets of 56 synthetic prompts. Run it without flags, with `--holdout`, and with `--acceptance`. Inspect the success counts in `reports/`. The evaluator never approves proposals. Optional UI checks use `python checks/browser_test.py` with Playwright and Chromium installed.
+## Scope and source
 
-## Operating modes
+This is a single-user, loopback application with one active general run. Conversations share an in-process knowledge index. Import only material suited to that boundary. Temporary mode discards the database on exit. Persistent mode uses `%LOCALAPPDATA%/TaskPilot` on Windows or `~/.taskpilot` elsewhere.
 
-The default planner uses rules. Add `--ollama` to use an installed local `qwen3:1.7b` for writes and multi-candidate decisions. Single read candidates run directly. Ticket status and history query the active task. Five other read tools return labeled examples.
+For an offline build, `python build.py` uses JDK 21 and 13 pinned runtime libraries from the local Maven cache. It produces `standalone/app/taskpilot.jar` and its adjacent `lib` directory. The optional checks in [checks](checks/agent_test.py) cover synthetic workloads.
 
-Use `--temporary` for an in-memory session. Persistent mode stores H2 files under `%LOCALAPPDATA%/TaskPilot` on Windows or `~/.taskpilot` elsewhere. Role switches simulate one user's permissions across all tabs. Keep the server on loopback and enter only synthetic data.
-
-## Background
-
-TaskPilot grew out of studying the business-agent interface in JobClaw (求职派). Its standalone Java runtime, approval ledger, simulated connector, UI and regression suites are maintained here. JobClaw source code and course materials are excluded.
+TaskPilot grew out of studying the business-agent interface in JobClaw (求职派). This repository contains a standalone implementation of the runtime, tool registry, retrieval, UI and approval ledger. It excludes JobClaw source and course materials.

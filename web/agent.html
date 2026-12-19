@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <title>TaskPilot · 通用助手</title>
+  <link rel="stylesheet" href="/agent.css">
+  <script defer src="/agent.js"></script>
+</head>
+<body>
+<div id="workspace">
+  <button type="button" id="scrim" aria-label="收起侧栏" hidden></button>
+  <aside id="nav" aria-label="会话与资料">
+    <div class="brand"><span class="mark" data-icon="logo"></span>TaskPilot<button class="bare mobile" data-dismiss="nav" data-icon="close" aria-label="关闭侧栏"></button></div>
+    <button id="newChat" class="primary" data-icon="plus" disabled>新对话</button>
+    <section class="sessions">
+      <h2>最近对话 <span id="threadCount" class="count"></span></h2>
+      <nav id="threads" aria-label="最近对话"></nav>
+    </section>
+    <section class="documents">
+      <h2>资料库 <span class="count" id="docCount"></span><button id="addDoc" data-icon="plus" class="bare" aria-label="添加资料" title="添加资料" disabled></button></h2>
+      <div id="documents"></div>
+    </section>
+    <footer><span id="connection">正在连接工作台</span><button class="bare" id="refresh" data-icon="refresh" title="刷新" aria-label="刷新"></button></footer>
+  </aside>
+  <main>
+    <header>
+      <button class="bare mobile" id="navToggle" data-icon="menu" aria-label="会话与资料"></button>
+      <div class="tabs"><strong data-icon="spark">通用助手</strong><a href="/tickets" id="ticketLink" data-icon="ticket">工单审批</a></div>
+      <button class="bare narrow" id="traceToggle" data-icon="activity" aria-label="运行详情"></button>
+    </header>
+    <section id="feed" aria-label="对话记录">
+      <div class="inner">
+        <div id="welcome">
+          <span class="hero-logo" data-icon="logo"></span>
+          <h1>今天想解决什么问题？</h1>
+          <p id="welcomeText">打开一份资料，或从一个简单的计算开始。</p>
+          <div id="suggestions"></div>
+        </div>
+        <div id="messages" aria-live="polite"></div>
+      </div>
+    </section>
+    <section class="bottom inner">
+      <div id="notice" role="alert" hidden></div>
+      <form id="chat">
+        <textarea id="compose" rows="2" maxlength="2048" aria-label="工作请求" placeholder="提问，或描述你想完成的任务…" disabled></textarea>
+        <div class="actions">
+          <button type="button" id="attach" class="bare" data-icon="attach" aria-label="导入资料" title="导入资料" disabled></button>
+          <select id="mode" aria-label="工作模式" disabled><option value="tools">本地工具</option></select>
+          <span id="counter">0 / 2048</span>
+          <button id="go" type="submit" class="primary" data-icon="send" aria-label="发送" disabled></button>
+          <button id="stop" type="button" data-icon="stop" hidden>停止</button>
+        </div>
+      </form>
+      <small id="bottomHint">Enter 发送 · Shift + Enter 换行</small>
+    </section>
+  </main>
+  <aside id="inspector" aria-label="运行详情">
+    <div class="trace-title" data-icon="activity">运行详情<button class="bare narrow" data-dismiss="inspector" data-icon="close" aria-label="关闭详情"></button></div>
+    <div class="trace-scroll">
+      <section id="trace"></section>
+      <section id="catalog"><h2>可用工具 <span class="count" id="toolCount"></span></h2><div id="tools"></div></section>
+    </div>
+    <p class="limits" id="limits"></p>
+  </aside>
+</div>
+<dialog id="docDialog" aria-labelledby="docHeading">
+  <div class="dialog-heading"><h2 id="docHeading">添加资料</h2><button class="bare" data-close="docDialog" data-icon="close" aria-label="关闭"></button></div>
+  <form id="docForm">
+    <label class="drop" data-icon="paper"><input type="file" id="import" accept=".txt,.csv,.md,text/plain,text/csv,text/markdown">选择 TXT、Markdown 或 CSV 文件</label>
+    <label>标题<input id="docTitle" type="text" required maxlength="90" placeholder="例如，项目周报"></label>
+    <label>内容<textarea id="docBody" required rows="9" maxlength="32000" placeholder="粘贴文字，或导入 UTF-8 文件。表格首行为列名。"></textarea></label>
+    <p class="hint" id="docHint">资料在当前工作台的对话间共享。仅导入可在本机处理的内容。</p>
+    <button class="primary" id="saveDoc" type="submit">加入资料库</button>
+  </form>
+</dialog>
+<dialog id="sourceDialog" aria-labelledby="sourceHeading">
+  <div class="dialog-heading"><h2 id="sourceHeading">来源</h2><button class="bare" data-close="sourceDialog" data-icon="close" aria-label="关闭"></button></div>
+  <pre id="sourceBody"></pre>
+  <button class="primary" id="askSource">基于此资料提问</button>
+</dialog>
+<noscript>请启用 JavaScript 打开工作台。</noscript>
+</body>
+</html>

@@ -74,7 +74,7 @@ def runtime(jdk):
         paths.append(Path(shutil.which("java")))
     for java in paths:
         if java.is_file():
-            v = subprocess.run([java, "-version"], env=env, capture_output=True, timeout=10)
+            v = subprocess.run([java, "-XX:+UseSerialGC", "-Xmx96m", "-version"], env=env, capture_output=True, timeout=10)
             m = re.search(rb'version "((\d+)[^"]*)"', v.stderr + v.stdout)
             if v.returncode == 0 and m and int(m[2]) >= 21:
                 return java.resolve(), env, m[1].decode("ascii", "replace")
@@ -84,7 +84,7 @@ def runtime(jdk):
 @contextmanager
 def server(java, env, jar, ollama, external_web=False):
     # 启动副本，避免运行期间项目重建替换了受测版本。端口仅从本次子进程取得。
-    cmd = [java, "-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8",
+    cmd = [java, "-XX:+UseSerialGC", "-Xms16m", "-Xmx192m", "-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8",
            "-Djava.net.useSystemProxies=false"]
     if external_web:
         cmd.append("-Dtaskpilot.web.dir=" + str(ROOT / "web"))

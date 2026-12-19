@@ -25,7 +25,7 @@ def main():
             check(not any(n.startswith("dev/taskpilot/") and n.endswith(("Test.class","Demo.class"))
                           for n in names), "test or demo leaked into the runtime")
         with server(java, env, jar, False, external_web=False) as port:
-            for resource in ("index.html", "app.js", "style.css"):
+            for resource in ("index.html", "app.js", "style.css", "agent.html", "agent.js", "agent.css"):
                 connection = HTTPConnection("127.0.0.1", port, timeout=5)
                 try:
                     connection.request("GET", "/" + resource)

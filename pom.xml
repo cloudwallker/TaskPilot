@@ -75,7 +75,8 @@
       <resource><directory>src/main/resources</directory></resource>
       <resource>
         <directory>web</directory><targetPath>web</targetPath>
-        <includes><include>index.html</include><include>app.js</include><include>style.css</include></includes>
+        <includes><include>index.html</include><include>app.js</include><include>style.css</include>
+          <include>agent.html</include><include>agent.js</include><include>agent.css</include></includes>
       </resource>
     </resources>
     <plugins>
@@ -89,7 +90,7 @@
       <plugin>
         <artifactId>maven-surefire-plugin</artifactId><version>3.5.4</version>
         <configuration>
-          <argLine>-Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8</argLine>
+          <argLine>-Xms16m -Xmx192m -XX:+UseSerialGC -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8</argLine>
           <systemPropertyVariables>
             <taskpilot.web.dir>${project.basedir}/web</taskpilot.web.dir>
             <taskpilot.query.dir>${project.basedir}/queries</taskpilot.query.dir>

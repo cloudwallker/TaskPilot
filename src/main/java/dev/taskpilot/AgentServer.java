@@ -24,15 +24,17 @@ import java.util.concurrent.Executors;
 public final class AgentServer implements AutoCloseable {
     private static final ActorSession SESSION = new ActorSession("demo-user", "web", "inbox", false);
     private static final int LIMIT = 8192;
+    private static final int DOCUMENT_LIMIT = 196608;
     private static final ObjectMapper JSON = new ObjectMapper()
             .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
     static {
         JSON.getFactory().setStreamReadConstraints(StreamReadConstraints.builder()
-                .maxNestingDepth(6).maxStringLength(LIMIT).maxNumberLength(64).build());
+                .maxNestingDepth(6).maxStringLength(32_000).maxNumberLength(64).build());
     }
     private static final Map<String,String> ASSETS = Map.of(
-            "/index.html", "text/html", "/app.js", "text/javascript", "/style.css", "text/css");
+            "/index.html", "text/html", "/app.js", "text/javascript", "/style.css", "text/css",
+            "/agent.html", "text/html", "/agent.js", "text/javascript", "/agent.css", "text/css");
     private static final Set<String> ACTIONS = Set.of(
             "/api/chat", "/api/task", "/api/role", "/api/confirm", "/api/cancel", "/api/resume");
     private final HttpServer server;
@@ -44,6 +46,8 @@ public final class AgentServer implements AutoCloseable {
     private final SandboxTickets sink;
     private final ToolCatalog catalog;
     private final AgentPlanner planner;
+    private final AgentWorkspace workspace;
+    private final OllamaAgent localAgent;
     private long revision;
     private String task, role;
 
@@ -59,7 +63,7 @@ public final class AgentServer implements AutoCloseable {
     }
     AgentServer(int port, Path web, Path data, AgentPlanner.Engine engine) throws IOException, SQLException {
         planner=new AgentPlanner(engine);
-        // 启动时只读三个固定资源。用户请求不参与文件路径拼接。
+        // 启动时只读固定资源。用户请求不参与文件路径拼接。
         for (String path : ASSETS.keySet()) {
             byte[] bytes;
             if (web == null) {
@@ -93,6 +97,14 @@ public final class AgentServer implements AutoCloseable {
                 server.createContext("/", this::handle);
                 server.setExecutor(executor);
                 server.bind(new InetSocketAddress("127.0.0.1", port), 32);
+                localAgent = engine instanceof AgentPlanner.Local ? new OllamaAgent() : null;
+                try {
+                    workspace = new AgentWorkspace(operations, localAgent, localAgent==null?null:localAgent.name());
+                } catch (SQLException | RuntimeException e) {
+                    if(localAgent!=null) localAgent.close();
+                    server.stop(0);
+                    throw e;
+                }
             } catch (IOException | SQLException | RuntimeException failure) {
                 downstream.close();
                 throw failure;
@@ -109,7 +121,10 @@ public final class AgentServer implements AutoCloseable {
     @Override public void close() throws SQLException {
         server.stop(1);
         executor.close();
-        try { downstream.close(); } finally { db.close(); }
+        if(localAgent!=null) localAgent.close();
+        try { workspace.close(); } finally {
+            try { downstream.close(); } finally { db.close(); }
+        }
     }
 
     private void initTasks() throws SQLException {
@@ -434,8 +449,9 @@ public final class AgentServer implements AutoCloseable {
         var type = h.getOrDefault("Content-Type", List.of());
         if (type.size() != 1 || !type.getFirst().matches("(?i)application/json(?:\\s*;\\s*charset=utf-8)?")
                 || h.containsKey("Content-Encoding")) throw new Problem(415, "仅接收 UTF-8 JSON");
-        byte[] input = x.getRequestBody().readNBytes(LIMIT + 1);
-        if (input.length > LIMIT) throw new Problem(413, "请求体过大");
+        int limit=x.getRequestURI().getRawPath().equals("/api/agent/add") ? DOCUMENT_LIMIT : LIMIT;
+        byte[] input = x.getRequestBody().readNBytes(limit + 1);
+        if (input.length > limit) throw new Problem(413, "请求体过大");
         try {
             String json = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(input)).toString();
             JsonNode body = JSON.readTree(json);
@@ -444,6 +460,77 @@ public final class AgentServer implements AutoCloseable {
             throw new Problem(400, "JSON 格式错误");
         }
         throw new Problem(400, "需要 JSON 对象");
+    }
+
+    private byte[] general(HttpExchange x,String route) throws IOException,SQLException {
+        if(x.getRequestURI().getRawQuery()!=null) throw new Problem(400,"不接受 URL 参数");
+        if(!Set.of("state","new","history","read","add","cancel","run").contains(route))
+            throw new Problem(404,"接口不存在");
+        boolean state=route.equals("state");
+        if(!x.getRequestMethod().equals(state?"GET":"POST")) throw new Problem(405,"请求方法错误");
+        if(state) {
+            var overview=new LinkedHashMap<>(workspace.overview());
+            overview.put("persistent",persistent);
+            return JSON.writeValueAsBytes(overview);
+        }
+        var body=parse(x);
+        try {
+            Object result=switch(route) {
+                case "new" -> {
+                    fields(body);
+                    yield Map.of("id",workspace.createThread());
+                }
+                case "history" -> {
+                    fields(body,"thread");
+                    yield workspace.history(string(body,"thread"));
+                }
+                case "read" -> {
+                    fields(body,"id");
+                    yield workspace.document(string(body,"id"));
+                }
+                case "add" -> {
+                    fields(body,"title","text");
+                    yield workspace.add(string(body,"title"),string(body,"text"));
+                }
+                case "cancel" -> {
+                    fields(body,"thread","id");
+                    yield Map.of("cancelled",workspace.cancel(string(body,"thread"),string(body,"id")));
+                }
+                case "run" -> {
+                    fields(body,"thread","question","model");
+                    var run=workspace.start(string(body,"thread"),string(body,"question"),flag(body,"model",false));
+                    stream(x,run);
+                    yield null;
+                }
+                default -> throw new Problem(404,"接口不存在");
+            };
+            return result==null?null:JSON.writeValueAsBytes(result);
+        } catch(AgentWorkspace.Busy busy) {
+            throw new Problem(409,"已有任务在运行，请等待或先停止该任务");
+        } catch(IllegalArgumentException invalid) {
+            throw new Problem(400,invalid.getMessage());
+        }
+    }
+
+    private void stream(HttpExchange x,AgentWorkspace.Run run) {
+        var h=x.getResponseHeaders();
+        h.set("Content-Type","text/event-stream; charset=utf-8");
+        h.set("Cache-Control","no-store");
+        h.set("X-Content-Type-Options","nosniff");
+        try {
+            workspace.execute(run,(event,value)->{
+                if(event.equals("start")) x.sendResponseHeaders(200,0);
+                var stream=x.getResponseBody();
+                byte[] data=JSON.writeValueAsBytes(Map.of("event",event,"value",value));
+                stream.write(("event: "+event+"\ndata: ").getBytes(StandardCharsets.UTF_8));
+                stream.write(data);
+                stream.write('\n');
+                stream.write('\n');
+                stream.flush();
+            });
+        } catch(IOException | SQLException disconnected) {
+            System.err.println("任务连接已中断，请刷新查看保存的步骤。");
+        }
     }
 
     private void handle(HttpExchange x) throws IOException {
@@ -458,11 +545,15 @@ public final class AgentServer implements AutoCloseable {
                 if (!List.of(origin().substring(7)).equals(h.get("Host"))
                         || (h.containsKey("Origin") || method.equals("POST")) && !List.of(origin()).equals(h.get("Origin"))
                         || x.getRequestURI().isAbsolute()) throw new Problem(403, "仅允许本机同源访问");
-                if (path.equals("/")) path = "/index.html";
+                if (path.equals("/")) path = "/agent.html";
+                if (path.equals("/tickets")) path = "/index.html";
                 if (assets.containsKey(path)) {
                     if (!method.equals("GET")) throw new Problem(405, "仅支持 GET");
                     response = assets.get(path);
                     mime = ASSETS.get(path);
+                } else if (path.startsWith("/api/agent/")) {
+                    response = general(x,path.substring("/api/agent/".length()));
+                    if(response==null) return;
                 } else {
                     boolean post = ACTIONS.contains(path);
                     if (!post && !path.equals("/api/state")) throw new Problem(404, "未找到资源");
