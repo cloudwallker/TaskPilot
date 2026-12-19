@@ -4,7 +4,7 @@ A Java agent runtime for multi-step tasks and verifiable tool use.
 
 **Ask a question that spans documents, inspect the calculation, then ask a follow-up. TaskPilot keeps the supporting passages and tool results together.**
 
-English | [中文](README_ZH.md) · [Quick start](#quick-start) · [Architecture](#architecture) · [Approval workflow](#approval-workflow)
+English | [中文](README_ZH.md) · [Quick start](#quick-start) · [Architecture](#architecture) · [Detailed design (中文)](TaskPilot通用Agent架构.md) · [Approval workflow](#approval-workflow)
 
 ![A local model retrieves two passages and calculates a monthly charge in TaskPilot](assets/agent.png)
 
