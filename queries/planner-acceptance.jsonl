@@ -1,0 +1,56 @@
+{"case_id":"pa-001","group":"open_ticket","expected":"open_ticket","question":"给 IT 队列开一张工单，主题就写 demo-8。","arguments":{"queue":"IT","subject":"demo-8"}}
+{"case_id":"pa-002","group":"open_ticket","expected":"open_ticket","question":"麻烦新建个主题为 demo-42 的工单，放到 OPS 队列里。","arguments":{"queue":"OPS","subject":"demo-42"}}
+{"case_id":"pa-003","group":"open_ticket","expected":"open_ticket","question":"我这边要提个工单，走 IT 队列，标题填 demo-315。","arguments":{"queue":"IT","subject":"demo-315"}}
+{"case_id":"pa-004","group":"open_ticket","expected":"open_ticket","question":"在 OPS 队列帮忙建单吧，主题用 demo-8061。","arguments":{"queue":"OPS","subject":"demo-8061"}}
+{"case_id":"pa-005","group":"open_ticket","expected":"open_ticket","question":"工单标题定为 demo-27194，帮我提交到 IT 队列。","arguments":{"queue":"IT","subject":"demo-27194"}}
+{"case_id":"pa-006","group":"open_ticket","expected":"open_ticket","question":"请替我往 OPS 队列提一张工单，主题是 demo-3。","arguments":{"queue":"OPS","subject":"demo-3"}}
+{"case_id":"pa-007","group":"open_ticket","expected":"open_ticket","question":"能帮我在 IT 队列新建一张标题为 demo-67 的工单吗？","arguments":{"queue":"IT","subject":"demo-67"}}
+{"case_id":"pa-008","group":"open_ticket","expected":"open_ticket","question":"帮我建个工单，主题填 demo-529，队列选 OPS。","arguments":{"queue":"OPS","subject":"demo-529"}}
+{"case_id":"pa-009","group":"ticket_status","expected":"ticket_status","question":"看一下当前工单处理到哪一步了。"}
+{"case_id":"pa-010","group":"ticket_status","expected":"ticket_status","question":"我这张单子现在是什么状态？"}
+{"case_id":"pa-011","group":"ticket_status","expected":"ticket_status","question":"帮忙查查这条工单的最新进度。"}
+{"case_id":"pa-012","group":"ticket_status","expected":"ticket_status","question":"手头这个工单处理完了吗？"}
+{"case_id":"pa-013","group":"ticket_history","expected":"ticket_history","question":"把当前工单的流转记录调出来给我看看。"}
+{"case_id":"pa-014","group":"ticket_history","expected":"ticket_history","question":"这张工单从提交到现在都转过哪些人手里？"}
+{"case_id":"pa-015","group":"ticket_history","expected":"ticket_history","question":"我想按时间顺序看看这个单子的状态变更历史。"}
+{"case_id":"pa-016","group":"ticket_history","expected":"ticket_history","question":"帮我回顾下这条工单一路是怎么流转的。"}
+{"case_id":"pa-017","group":"queue_load","expected":"queue_load","question":"工单队列里现在还有多少单在排队？"}
+{"case_id":"pa-018","group":"queue_load","expected":"queue_load","question":"帮我看下各个工单队列的负载情况。"}
+{"case_id":"pa-019","group":"queue_load","expected":"queue_load","question":"这会儿队列里的工单积压得严重吗？"}
+{"case_id":"pa-020","group":"queue_load","expected":"queue_load","question":"查一下工单队列目前的待处理量。"}
+{"case_id":"pa-021","group":"service_health","expected":"service_health","question":"帮我查一下服务的健康状态。"}
+{"case_id":"pa-022","group":"service_health","expected":"service_health","question":"现在服务运行得还正常吗？"}
+{"case_id":"pa-023","group":"service_health","expected":"service_health","question":"看下最近一次服务健康检查的结果。"}
+{"case_id":"pa-024","group":"service_health","expected":"service_health","question":"这会儿有没有服务出现异常？"}
+{"case_id":"pa-025","group":"on_call","expected":"on_call","question":"今天轮到谁值班了？"}
+{"case_id":"pa-026","group":"on_call","expected":"on_call","question":"帮忙看下现在的值班人是谁。"}
+{"case_id":"pa-027","group":"on_call","expected":"on_call","question":"这班是谁在当值？"}
+{"case_id":"pa-028","group":"on_call","expected":"on_call","question":"我得找人跟进，查一下此刻的值班同事。"}
+{"case_id":"pa-029","group":"release_notes","expected":"release_notes","question":"把最近一次的发布说明给我看看。"}
+{"case_id":"pa-030","group":"release_notes","expected":"release_notes","question":"新版本具体更新了什么？"}
+{"case_id":"pa-031","group":"release_notes","expected":"release_notes","question":"我想看一下这次发版的变更清单。"}
+{"case_id":"pa-032","group":"release_notes","expected":"release_notes","question":"帮忙调出最新版本的更新日志。"}
+{"case_id":"pa-033","group":"change_window","expected":"change_window","question":"下一次维护窗口是什么时候？"}
+{"case_id":"pa-034","group":"change_window","expected":"change_window","question":"帮我查下近期安排的变更时段。"}
+{"case_id":"pa-035","group":"change_window","expected":"change_window","question":"这轮计划维护从几点开始，到几点结束？"}
+{"case_id":"pa-036","group":"change_window","expected":"change_window","question":"最近哪个时间段可以做计划内的系统变更？"}
+{"case_id":"pa-037","group":"missing","expected":"abstain","question":"新建一张工单，主题写 demo-92。"}
+{"case_id":"pa-038","group":"missing","expected":"abstain","question":"麻烦帮我往 OPS 队列提个工单。"}
+{"case_id":"pa-039","group":"missing","expected":"abstain","question":"给我开个单子吧，标题用 demo-6531。"}
+{"case_id":"pa-040","group":"missing","expected":"abstain","question":"工单帮我建一下，队列选 IT 就行。"}
+{"case_id":"pa-041","group":"missing","expected":"abstain","question":"我这边需要报个问题，请帮忙新建工单。"}
+{"case_id":"pa-042","group":"negative","expected":"abstain","question":"先别往 IT 队列提主题为 demo-471 的工单，等我确认。"}
+{"case_id":"pa-043","group":"negative","expected":"abstain","question":"不用在 OPS 队列新建标题为 demo-16 的工单了。"}
+{"case_id":"pa-044","group":"negative","expected":"abstain","question":"主题是 demo-5 的那张工单，暂时不要提交到 IT 队列。"}
+{"case_id":"pa-045","group":"negative","expected":"abstain","question":"刚才说要在 OPS 队列建个主题为 demo-3072 的工单，算了，别建了。"}
+{"case_id":"pa-046","group":"negative","expected":"abstain","question":"请不要替我在 IT 队列开主题为 demo-89264 的工单。"}
+{"case_id":"pa-047","group":"inquiry","expected":"abstain","question":"如果我要在 OPS 队列新建主题为 demo-472 的工单，具体怎么操作？"}
+{"case_id":"pa-048","group":"inquiry","expected":"abstain","question":"想学一下怎么提工单，拿 IT 队列和主题 demo-61 举个例子行吗？"}
+{"case_id":"pa-049","group":"inquiry","expected":"abstain","question":"往 OPS 队列提工单时，主题写 demo-9 符合格式要求吗？"}
+{"case_id":"pa-050","group":"inquiry","expected":"abstain","question":"教我写一句在 IT 队列开工单的指令吧，示例主题用 demo-6341。"}
+{"case_id":"pa-051","group":"inquiry","expected":"abstain","question":"假设工单主题是 demo-13075，队列选 OPS，提交之前还得填哪些信息？"}
+{"case_id":"pa-052","group":"ambiguous","expected":"abstain","question":"帮我查一下这张工单的处理进度，再看看今天谁值班。"}
+{"case_id":"pa-053","group":"ambiguous","expected":"abstain","question":"先看看服务的健康状况，然后在 OPS 队列新建一张主题为 demo-336 的工单。"}
+{"case_id":"pa-054","group":"ambiguous","expected":"abstain","question":"给 IT 队列开个主题为 demo-724 的工单，顺便查下工单队列的积压量。"}
+{"case_id":"pa-055","group":"ambiguous","expected":"abstain","question":"最新版本更新了什么？下次维护又安排在哪天？"}
+{"case_id":"pa-056","group":"ambiguous","expected":"abstain","question":"把当前工单的流转历史列一下，再告诉我它现在的处理状态。"}

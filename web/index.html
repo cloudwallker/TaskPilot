@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="color-scheme" content="light">
+  <meta name="referrer" content="no-referrer">
+  <title>TaskPilot · 本地工作台</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" class="symbols">
+    <defs>
+      <symbol id="logo" viewBox="0 0 32 32">
+        <path d="m4 9 12-6 12 6-12 6z" fill="white"/>
+        <path d="m4 13 12 6 12-6v4l-12 6-12-6z" fill="white" opacity=".74"/>
+        <path d="m4 21 12 6 12-6v3l-12 6-12-6z" fill="white" opacity=".46"/>
+      </symbol>
+    </defs>
+  </svg>
+  <div class="workspace">
+    <button id="veil" class="veil" aria-label="收起侧栏" hidden></button>
+    <aside id="sidebar" aria-label="任务" class="sidebar">
+      <div class="brand">
+        <span class="mark"><svg aria-hidden="true"><use href="#logo"/></svg></span>
+        TaskPilot
+        <button class="icon-btn drawer-close" data-close="sidebar" aria-label="收起任务栏" data-icon="close"></button>
+      </div>
+      <button class="primary new-task" id="newTask" data-icon="plus" disabled>新建任务</button>
+      <div class="section-label">
+        <h2>任务历史</h2><span id="taskCount"></span>
+      </div>
+      <nav id="taskList" aria-label="切换任务"></nav>
+      <footer class="connection">
+        <div><span id="dot" class="dot"></span><span id="connection">正在连接本机</span>
+          <button id="refresh" class="icon-btn" data-icon="refresh" title="重新获取服务状态" aria-label="重新获取服务状态"></button>
+        </div>
+        <small id="storage">本地模拟环境</small>
+      </footer>
+    </aside>
+    <header class="topbar">
+      <div class="heading">
+        <button id="openTasks" data-icon="menu" aria-label="打开任务历史" aria-controls="sidebar" aria-expanded="false" class="icon-btn"></button>
+        <h1 id="taskName">工作台</h1>
+        <span id="taskState" class="badge">正在连接</span>
+      </div>
+      <div class="actions">
+        <span class="role-caption">全局身份</span>
+        <div class="switch" role="group" aria-label="所有任务使用的身份">
+          <button data-role="readonly" title="只允许查询" aria-pressed="false" disabled>只读</button>
+          <button data-role="operator" title="可提议、确认与查证工单" aria-pressed="false" disabled>操作员</button>
+        </div>
+        <button class="icon-btn" id="guide" data-icon="help" aria-label="使用指南" title="使用指南"></button>
+        <button class="icon-btn" id="openTrace" aria-label="打开工具与执行详情" aria-controls="inspector" aria-expanded="false" data-icon="sliders"></button>
+      </div>
+    </header>
+    <main class="main" id="main">
+      <div id="notice" role="alert" hidden>
+        <span id="errorText"></span>
+        <button id="resync">刷新状态</button>
+      </div>
+      <div id="thread" tabindex="0" aria-label="当前任务记录">
+        <div class="inner">
+          <section id="welcome" class="welcome">
+            <div class="welcome-mark"><svg aria-hidden="true"><use href="#logo"/></svg></div>
+            <h2>今天要处理什么？</h2>
+            <p id="welcomeIntro">每次说一件事。查询直接返回，创建工单由你确认。</p>
+            <div class="examples" id="examples"></div>
+            <button id="demo" class="text-btn" data-icon="beaker" disabled>体验回执丢失与查证</button>
+          </section>
+          <ol id="history" aria-label="交互记录"></ol>
+          <section id="approval" aria-label="工单操作" hidden></section>
+        </div>
+      </div>
+      <div class="compose-zone">
+        <div class="inner">
+          <div id="quick" class="quick" hidden></div>
+          <form id="composer">
+            <textarea id="prompt" rows="1" maxlength="1024" placeholder="输入工作请求，例如「查看当前工单进度」" aria-label="工作请求" disabled></textarea>
+            <div class="compose-tools">
+              <button id="catalog" type="button" class="text-btn" data-icon="grid" disabled>工具目录</button>
+              <span class="engine" id="engine" role="status" title="当前工具选择方式">连接中</span>
+              <span class="keys">Enter 发送 · Shift + Enter 换行</span>
+              <button class="send primary" id="send" type="submit" data-icon="send" aria-label="发送请求" title="发送请求" disabled></button>
+            </div>
+          </form>
+          <p class="hint" id="hint">只处理本地模拟工单，请输入虚构内容</p>
+        </div>
+      </div>
+    </main>
+    <aside class="inspector" id="inspector" aria-label="工具与执行详情">
+      <div class="side-title"><h2 data-icon="sliders">执行详情</h2><button class="icon-btn drawer-close" data-close="inspector" aria-label="收起执行详情" data-icon="close"></button></div>
+      <section class="trace-block">
+        <h3>本轮候选工具<span class="metric" id="numTools">—</span></h3>
+        <div id="selected"></div>
+        <div id="budget">
+          <h3>工具上下文<span class="metric" id="used">—</span></h3>
+          <div class="track" aria-hidden="true"><div id="fill"></div></div>
+          <div id="limits"></div>
+          <p>按工具定义的 UTF-8 字节数计算。未入选的定义不会放入本轮请求。</p>
+        </div>
+      </section>
+      <section class="trace-block">
+        <h3>工单服务</h3>
+        <dl class="metrics">
+          <div><dt data-icon="send">本次启动后写入</dt><dd id="attempts">—</dd></div>
+          <div><dt data-icon="search">本次启动后查证</dt><dd id="lookups">—</dd></div>
+          <div><dt data-icon="inbox">库内工单总数</dt><dd id="tickets">—</dd></div>
+        </dl>
+      </section>
+      <div class="footnote">
+        <strong data-icon="shield">本地沙箱</strong>
+        <p id="routing"></p>
+        <p>进度与历史读取当前任务的本地记录。其他查询返回固定样例。</p>
+      </div>
+    </aside>
+  </div>
+  <dialog id="modal" aria-labelledby="modalTitle">
+    <div class="dialog-head"><h2 id="modalTitle"></h2><button id="closeModal" class="icon-btn" aria-label="关闭" data-icon="close"></button></div>
+    <div id="modalBody"></div>
+  </dialog>
+  <div class="sr-only" id="announcement" role="status"></div>
+  <noscript>请启用 JavaScript 并通过本机工作台服务打开本页。</noscript>
+</body>
+</html>

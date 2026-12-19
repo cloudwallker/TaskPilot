@@ -1,0 +1,56 @@
+{"case_id":"holdout-001","group":"open_ticket","expected":"open_ticket","question":"帮我给 IT 队列开一张工单，主题是 demo-7。","arguments":{"queue":"IT","subject":"demo-7"}}
+{"case_id":"holdout-002","group":"open_ticket","expected":"open_ticket","question":"新建一条主题为 demo-936 的工单，交给 OPS。","arguments":{"queue":"OPS","subject":"demo-936"}}
+{"case_id":"holdout-003","group":"open_ticket","expected":"open_ticket","question":"麻烦在 OPS 里提个单，标题就写 demo-41。","arguments":{"queue":"OPS","subject":"demo-41"}}
+{"case_id":"holdout-004","group":"open_ticket","expected":"open_ticket","question":"用 demo-5821 做标题，往 IT 队列提交一张工单。","arguments":{"queue":"IT","subject":"demo-5821"}}
+{"case_id":"holdout-005","group":"open_ticket","expected":"open_ticket","question":"请在 IT 建单，主题填 demo-19354。","arguments":{"queue":"IT","subject":"demo-19354"}}
+{"case_id":"holdout-006","group":"open_ticket","expected":"open_ticket","question":"我需要给 OPS 报个工单，帮我用 demo-8 作主题。","arguments":{"queue":"OPS","subject":"demo-8"}}
+{"case_id":"holdout-007","group":"open_ticket","expected":"open_ticket","question":"工单标题定为 demo-764，帮我在 IT 那边开单。","arguments":{"queue":"IT","subject":"demo-764"}}
+{"case_id":"holdout-008","group":"open_ticket","expected":"open_ticket","question":"给 OPS 队列加个新工单吧，名字叫 demo-6203。","arguments":{"queue":"OPS","subject":"demo-6203"}}
+{"case_id":"holdout-009","group":"ticket_status","expected":"ticket_status","question":"手头这张工单现在处理到哪一步了？"}
+{"case_id":"holdout-010","group":"ticket_status","expected":"ticket_status","question":"帮我看下当前工单的状态。"}
+{"case_id":"holdout-011","group":"ticket_status","expected":"ticket_status","question":"这单已经办结了吗？"}
+{"case_id":"holdout-012","group":"ticket_status","expected":"ticket_status","question":"查一下这张工单的最新进度。"}
+{"case_id":"holdout-013","group":"ticket_history","expected":"ticket_history","question":"这张工单从创建到现在都改过什么？"}
+{"case_id":"holdout-014","group":"ticket_history","expected":"ticket_history","question":"列出当前工单的变更记录。"}
+{"case_id":"holdout-015","group":"ticket_history","expected":"ticket_history","question":"我想回看这单之前的状态流转。"}
+{"case_id":"holdout-016","group":"ticket_history","expected":"ticket_history","question":"把这张工单历次更新按时间顺序列一下。"}
+{"case_id":"holdout-017","group":"queue_load","expected":"queue_load","question":"现在工单队列里积压了多少单？"}
+{"case_id":"holdout-018","group":"queue_load","expected":"queue_load","question":"查查当前队列的工单负载。"}
+{"case_id":"holdout-019","group":"queue_load","expected":"queue_load","question":"咱们这边还排着多少张待处理工单？"}
+{"case_id":"holdout-020","group":"queue_load","expected":"queue_load","question":"帮我看一下这个工单队列现在忙不忙。"}
+{"case_id":"holdout-021","group":"service_health","expected":"service_health","question":"这项服务现在运行正常吗？"}
+{"case_id":"holdout-022","group":"service_health","expected":"service_health","question":"查一下当前服务的健康状态。"}
+{"case_id":"holdout-023","group":"service_health","expected":"service_health","question":"咱们这个服务眼下还能正常访问吗？"}
+{"case_id":"holdout-024","group":"service_health","expected":"service_health","question":"帮我看看服务最近一次健康检查的结果。"}
+{"case_id":"holdout-025","group":"on_call","expected":"on_call","question":"现在轮到谁值班了？"}
+{"case_id":"holdout-026","group":"on_call","expected":"on_call","question":"帮我查一下当前的值班人。"}
+{"case_id":"holdout-027","group":"on_call","expected":"on_call","question":"这会儿是谁在当班？"}
+{"case_id":"holdout-028","group":"on_call","expected":"on_call","question":"这项服务本班的值守人员是谁？"}
+{"case_id":"holdout-029","group":"release_notes","expected":"release_notes","question":"当前版本的发布说明给我看一下。"}
+{"case_id":"holdout-030","group":"release_notes","expected":"release_notes","question":"这次上线都更新了什么？"}
+{"case_id":"holdout-031","group":"release_notes","expected":"release_notes","question":"我想读一下本次发布的更新日志。"}
+{"case_id":"holdout-032","group":"release_notes","expected":"release_notes","question":"帮忙列一下这个版本的发布要点。"}
+{"case_id":"holdout-033","group":"change_window","expected":"change_window","question":"下次维护窗口是什么时候？"}
+{"case_id":"holdout-034","group":"change_window","expected":"change_window","question":"帮我查下当前服务安排的维护时段。"}
+{"case_id":"holdout-035","group":"change_window","expected":"change_window","question":"这次变更窗口几点开、几点关？"}
+{"case_id":"holdout-036","group":"change_window","expected":"change_window","question":"最近一次计划维护安排在哪个时间段？"}
+{"case_id":"holdout-037","group":"missing","expected":"abstain","question":"帮我新建一张工单，主题写 demo-52。"}
+{"case_id":"holdout-038","group":"missing","expected":"abstain","question":"请在 OPS 队列开个工单。"}
+{"case_id":"holdout-039","group":"missing","expected":"abstain","question":"标题就用 demo-4081，麻烦提个单。"}
+{"case_id":"holdout-040","group":"missing","expected":"abstain","question":"给 IT 提张工单，标题等会儿再填。"}
+{"case_id":"holdout-041","group":"missing","expected":"abstain","question":"先把主题为 demo-3 的工单建起来，队列回头再选。"}
+{"case_id":"holdout-042","group":"negative","expected":"abstain","question":"别给 IT 建主题为 demo-94 的工单。"}
+{"case_id":"holdout-043","group":"negative","expected":"abstain","question":"先不要往 OPS 提交 demo-431 这张单。"}
+{"case_id":"holdout-044","group":"negative","expected":"abstain","question":"不用帮我在 IT 开单了，主题是 demo-6170 的那张。"}
+{"case_id":"holdout-045","group":"negative","expected":"abstain","question":"我改主意了，OPS 那张标题叫 demo-6 的工单暂时别建。"}
+{"case_id":"holdout-046","group":"negative","expected":"abstain","question":"请勿在 IT 队列新建标题为 demo-30215 的工单。"}
+{"case_id":"holdout-047","group":"inquiry","expected":"abstain","question":"想在 OPS 建一张主题为 demo-59 的工单，具体步骤是什么？"}
+{"case_id":"holdout-048","group":"inquiry","expected":"abstain","question":"如果要给 IT 提单，标题写 demo-726，指令该怎么写？"}
+{"case_id":"holdout-049","group":"inquiry","expected":"abstain","question":"能教我怎么在 IT 队列新建主题为 demo-2 的工单吗？"}
+{"case_id":"holdout-050","group":"inquiry","expected":"abstain","question":"用 demo-8104 当标题给 OPS 开单的命令格式是怎样的？"}
+{"case_id":"holdout-051","group":"inquiry","expected":"abstain","question":"帮我解释一下往 OPS 提交主题为 demo-307 的工单需要填哪些字段。"}
+{"case_id":"holdout-052","group":"ambiguous","expected":"abstain","question":"先查这张工单的进度，再告诉我现在谁值班。"}
+{"case_id":"holdout-053","group":"ambiguous","expected":"abstain","question":"把服务健康状态和下一次维护窗口一起发我。"}
+{"case_id":"holdout-054","group":"ambiguous","expected":"abstain","question":"帮我在 IT 新建主题为 demo-84 的工单，顺便看看队列里积压了多少单。"}
+{"case_id":"holdout-055","group":"ambiguous","expected":"abstain","question":"我想看看这次的发布说明，也想回顾当前工单的变更历史。"}
+{"case_id":"holdout-056","group":"ambiguous","expected":"abstain","question":"用 demo-161 给 OPS 开个工单，再用 demo-492 给 IT 提一单。"}

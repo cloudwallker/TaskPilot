@@ -1,0 +1,10 @@
+<configuration>
+  <appender name="ERR" class="ch.qos.logback.core.ConsoleAppender">
+    <target>System.err</target>
+    <encoder>
+      <charset>UTF-8</charset>
+      <pattern>%level %logger{24} %msg%n</pattern>
+    </encoder>
+  </appender>
+  <root level="WARN"><appender-ref ref="ERR"/></root>
+</configuration>

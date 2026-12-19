@@ -1,0 +1,16 @@
+open_ticket|会议室投影没信号，替我向服务台报修一下
+open_ticket|麻烦开一张权限申请单，我需要查看测试日志
+ticket_status|编号为 506 的申请目前是通过还是退回了
+ticket_status|我周一提交的报修单有人受理了吗
+ticket_history|谁在昨天下午把 82 号单的优先级调高了
+ticket_history|把这条服务请求的完整流转时间线调出来
+queue_load|网络支持组还有几件请求没来得及处理
+queue_load|能看下各组现在等着分派的工单数量吗
+service_health|文件上传这个服务还活着吗
+service_health|请确认一下搜索接口当前是否可用
+on_call|周末负责保障订单系统的是哪一位
+on_call|凌晨要是收到告警，我该找谁接手
+release_notes|昨天推送的补丁主要解决了什么毛病
+release_notes|给我看一下客户端 4.1 的更新日志
+change_window|最近一次允许升级网关的时段是几号几点
+change_window|周日例行保养预计从几点持续到几点

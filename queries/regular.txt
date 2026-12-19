@@ -1,0 +1,29 @@
+open_ticket|帮我给运维提个单，测试环境连不上了
+open_ticket|打印机一直报错，麻烦登记一个维修请求
+open_ticket|我想新建一张工单，反馈报表导出失败的问题
+ticket_status|工单 TK-024 现在处理到哪一步了
+ticket_status|昨天报的那个故障单解决了吗
+ticket_status|帮我确认一下 317 号单子是不是还在等人接
+ticket_history|查一下 42 号工单从创建到现在都做过哪些操作
+ticket_history|这张单之前转给过谁，什么时候转的
+ticket_history|我想看一下 TK-108 的历次状态变更记录
+queue_load|运维组那边现在积压了多少单
+queue_load|看看技术支持的待处理队列有多长
+queue_load|哪个服务台目前排队的人最多
+service_health|支付接口现在能正常用吗
+service_health|帮我检查一下消息服务有没有异常
+service_health|刚才打不开的报表系统恢复了没
+on_call|今晚出了问题该联系哪位同事
+on_call|数据库这块今天轮到谁值守了
+on_call|帮我找一下当前负责应急响应的人
+release_notes|最新版本都改了些什么
+release_notes|上次上线修复了哪些问题
+release_notes|我想看看 3.2 版新增的功能清单
+change_window|下次安排停机维护是什么时候
+change_window|这周有没有可以做数据库变更的时间段
+change_window|今晚计划中的系统检修几点结束
+ambiguous|帮我看看那边的情况
+ambiguous|这个单子你帮我处理一下吧
+ambiguous|不用查了，谢谢
+ambiguous|现在谁在值班，顺便看看支付服务正常吗
+ambiguous|先帮我报个故障，再看看运维队列里还有多少单

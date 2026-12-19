@@ -1,0 +1,28 @@
+open_ticket|麻烦给我报个修，三楼茶水间的打印机老卡纸。
+open_ticket|帮我提个工单，让人给新工位接条网线。
+open_ticket|会议室投屏没声音了，替我开张维修单吧。
+ticket_status|我昨天提的换鼠标申请办到哪一步了？
+ticket_status|帮我瞧瞧工单 FG-2036 现在有人接了吗？
+ticket_status|上周报的门禁故障已经结单了吗？
+ticket_history|工单 CT-741 从创建到现在都转过哪些人？
+ticket_history|我那张扩容单的优先级之前改过几次？
+ticket_history|把报修单 RX-552 一路以来的处理记录给我看看。
+queue_load|现在排着等开通邮箱的申请有多少？
+queue_load|笔记本报修那边积压严重吗？
+queue_load|想知道还有多少条账号解锁请求在等处理。
+service_health|云雀文档服务这会儿运行正常吗？
+service_health|帮忙确认下小舟消息推送是不是挂了。
+service_health|现在还能正常用星河的文件预览吗？
+on_call|今晚轮到谁守着支付系统？
+on_call|今天网络组是哪位同事值班呀？
+on_call|这周末数据库有事该找谁当班？
+release_notes|青瓦日历 3.2 版加了哪些功能？
+release_notes|小岛客户端升级到 1.7.4 都修了啥？
+release_notes|能给我看看萤火 5.0 的更新说明吗？
+change_window|周六机房维护是从几点到几点？
+change_window|下次允许改动线上配置是什么时候？
+change_window|这周给仓库系统安排的停机检修时段定了吗？
+ambiguous|能帮我看看昨天那个吗？
+ambiguous|什么叫灰度发布呀？
+ambiguous|有空说说怎么把报修描述写得更清楚吧。
+ambiguous|老样子，帮我处理一下呗。

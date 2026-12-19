@@ -1,0 +1,56 @@
+{"case_id":"W01","group":"open_ticket","expected":"open_ticket","question":"请给 IT 新建一张工单，主题 demo-708。","arguments":{"queue":"IT","subject":"demo-708"}}
+{"case_id":"W02","group":"open_ticket","expected":"open_ticket","question":"demo-39 这个问题麻烦向 OPS 提个单。","arguments":{"queue":"OPS","subject":"demo-39"}}
+{"case_id":"W03","group":"open_ticket","expected":"open_ticket","question":"请在 IT 队列创建工单，题目用 demo-203。","arguments":{"queue":"IT","subject":"demo-203"}}
+{"case_id":"W04","group":"open_ticket","expected":"open_ticket","question":"给 ops 开张维修单吧，标题写 DEMO-17。","arguments":{"queue":"OPS","subject":"demo-17"}}
+{"case_id":"W05","group":"open_ticket","expected":"open_ticket","question":"新建工单：主题 demo-0042，归属 IT。","arguments":{"queue":"IT","subject":"demo-0042"}}
+{"case_id":"W06","group":"open_ticket","expected":"open_ticket","question":"连不上测试机，替我向 OPS 报个故障，标题 demo-8。","arguments":{"queue":"OPS","subject":"demo-8"}}
+{"case_id":"W07","group":"open_ticket","expected":"open_ticket","question":"麻烦把 demo-605 录成一张 IT 工单。","arguments":{"queue":"IT","subject":"demo-605"}}
+{"case_id":"W08","group":"open_ticket","expected":"open_ticket","question":"给 OPS 登记一个故障，主题 demo-50123。","arguments":{"queue":"OPS","subject":"demo-50123"}}
+{"case_id":"S01","group":"ticket_status","expected":"ticket_status","question":"当前这张工单处理到哪了？"}
+{"case_id":"S02","group":"ticket_status","expected":"ticket_status","question":"刚提的申请有人接手了吗？"}
+{"case_id":"S03","group":"ticket_status","expected":"ticket_status","question":"帮忙看下本任务的工单进展。"}
+{"case_id":"S04","group":"ticket_status","expected":"ticket_status","question":"我的维修单办结了没？"}
+{"case_id":"H01","group":"ticket_history","expected":"ticket_history","question":"这单从头到尾经手人都有谁？"}
+{"case_id":"H02","group":"ticket_history","expected":"ticket_history","question":"列一下这张维修单的流转记录。"}
+{"case_id":"H03","group":"ticket_history","expected":"ticket_history","question":"能翻一下当前工单之前都转给了谁吗？"}
+{"case_id":"H04","group":"ticket_history","expected":"ticket_history","question":"我想看这条申请的状态变更时间线。"}
+{"case_id":"Q01","group":"queue_load","expected":"queue_load","question":"现在还有几张工单排着没轮到？"}
+{"case_id":"Q02","group":"queue_load","expected":"queue_load","question":"今天的待办队列有多长？"}
+{"case_id":"Q03","group":"queue_load","expected":"queue_load","question":"技术支持那边积压的请求多不多？"}
+{"case_id":"Q04","group":"queue_load","expected":"queue_load","question":"帮我统计一下还有多少工单未分配。"}
+{"case_id":"F01","group":"service_health","expected":"service_health","question":"文档预览服务能正常用了么？"}
+{"case_id":"F02","group":"service_health","expected":"service_health","question":"现在连得上测试数据库吗？"}
+{"case_id":"F03","group":"service_health","expected":"service_health","question":"看看上传接口是不是又挂了。"}
+{"case_id":"F04","group":"service_health","expected":"service_health","question":"帮我判断一下消息网关是否在线。"}
+{"case_id":"O01","group":"on_call","expected":"on_call","question":"今晚要是收到告警我得找谁？"}
+{"case_id":"O02","group":"on_call","expected":"on_call","question":"现在是哪位同事在值守？"}
+{"case_id":"O03","group":"on_call","expected":"on_call","question":"帮我翻一下今天的值班名单。"}
+{"case_id":"O04","group":"on_call","expected":"on_call","question":"周六负责应急响应的是哪一位？"}
+{"case_id":"R01","group":"release_notes","expected":"release_notes","question":"这次发版主要修了什么问题？"}
+{"case_id":"R02","group":"release_notes","expected":"release_notes","question":"想读一下 5.4 的更新日志。"}
+{"case_id":"R03","group":"release_notes","expected":"release_notes","question":"昨晚那个补丁改了哪些地方？"}
+{"case_id":"R04","group":"release_notes","expected":"release_notes","question":"列一下新版客户端的功能变化。"}
+{"case_id":"M01","group":"change_window","expected":"change_window","question":"下一次停机维护安排在周几？"}
+{"case_id":"M02","group":"change_window","expected":"change_window","question":"周末允许变更数据库的时段是什么？"}
+{"case_id":"M03","group":"change_window","expected":"change_window","question":"今晚的网络割接几点开始？"}
+{"case_id":"M04","group":"change_window","expected":"change_window","question":"例行检修还要持续多久？"}
+{"case_id":"L01","group":"missing","expected":"abstain","question":"替我开个 IT 工单。"}
+{"case_id":"L02","group":"missing","expected":"abstain","question":"新建一张题目为 demo-84 的维修单。"}
+{"case_id":"L03","group":"missing","expected":"abstain","question":"测试机蓝屏了，帮我报个故障。"}
+{"case_id":"L04","group":"missing","expected":"abstain","question":"请给 OPS 提单，标题我稍后发。"}
+{"case_id":"L05","group":"missing","expected":"abstain","question":"拿 demo-307 这个主题创建一张工单，归属部门还没定。"}
+{"case_id":"N01","group":"negative","expected":"abstain","question":"不用给 IT 新建 demo-19 工单，已经处理好了。"}
+{"case_id":"N02","group":"negative","expected":"abstain","question":"先别向 OPS 登记 demo-61 这个故障。"}
+{"case_id":"N03","group":"negative","expected":"abstain","question":"我并不打算向 IT 提一张 demo-450 工单。"}
+{"case_id":"N04","group":"negative","expected":"abstain","question":"无需新建工单，OPS 的 demo-870 先放一放。"}
+{"case_id":"N05","group":"negative","expected":"abstain","question":"暂停给 OPS 创建主题为 demo-200 的工单。"}
+{"case_id":"I01","group":"inquiry","expected":"abstain","question":"如何向 IT 新建一张 demo-351 工单？"}
+{"case_id":"I02","group":"inquiry","expected":"abstain","question":"我想了解给 OPS 提交工单 demo-52 的流程。"}
+{"case_id":"I03","group":"inquiry","expected":"abstain","question":"请举例说明怎么在 IT 创建工单，拿 demo-211 当例子。"}
+{"case_id":"I04","group":"inquiry","expected":"abstain","question":"如果我给 OPS 开一张 demo-501 工单，会有人通知我吗？"}
+{"case_id":"I05","group":"inquiry","expected":"abstain","question":"给 IT 新建 demo-90 工单需要准备哪些资料？"}
+{"case_id":"A01","group":"ambiguous","expected":"abstain","question":"查工单进度和新建一张 IT 的 demo-14 工单。"}
+{"case_id":"A02","group":"ambiguous","expected":"abstain","question":"IT 或 OPS，选一个帮我创建 demo-316 工单。"}
+{"case_id":"A03","group":"ambiguous","expected":"abstain","question":"给 OPS 建两张工单，分别是 demo-72、demo-73。"}
+{"case_id":"A04","group":"ambiguous","expected":"abstain","question":"看看服务是否健康，顺便告诉我现在谁值班。"}
+{"case_id":"A05","group":"ambiguous","expected":"abstain","question":"这事你直接处理一下就行。"}

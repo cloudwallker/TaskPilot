@@ -1,0 +1,38 @@
+# Local builds & dependency cache
+/target/
+/standalone/app/
+/standalone/.build-*/
+*.jar
+*.class
+*.zip
+# Scratch data, test reports & captures
+/reports/
+/checks/evidence/
+__pycache__/
+*.py[cod]
+*.log
+*.mv.db
+*.trace.db
+*.lock.db
+*.temp.db
+*.h2.db
+*.sqlite*
+/data/
+/store/
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.jks
+*.pfx
+*.keystore
+credentials*.json
+# Editors
+.idea/
+.vscode/
+*.iml
+.venv/
+.DS_Store
+Thumbs.db
