@@ -16,6 +16,7 @@ import java.sql.*;
 import java.util.*;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Semaphore;
 
 /**
  * 单机、单用户演示。宿主固定租户与身份，浏览器只能选择演示角色和已有任务。
@@ -38,7 +39,9 @@ public final class AgentServer implements AutoCloseable {
     private static final Set<String> ACTIONS = Set.of(
             "/api/chat", "/api/task", "/api/role", "/api/confirm", "/api/cancel", "/api/resume");
     private final HttpServer server;
-    private final ExecutorService executor = Executors.newFixedThreadPool(6);
+    private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+    // An idle EventSource must not starve cancellation or state requests.
+    private final Semaphore subscribers = new Semaphore(16);
     private final Map<String,byte[]> assets = new HashMap<>();
     private final Connection db, downstream;
     private final boolean persistent;
@@ -479,7 +482,7 @@ public final class AgentServer implements AutoCloseable {
 
     private byte[] general(HttpExchange x,String route) throws IOException,SQLException {
         if(x.getRequestURI().getRawQuery()!=null) throw new Problem(400,"不接受 URL 参数");
-        if(!Set.of("state","new","history","read","add","cancel","run").contains(route))
+        if(!Set.of("state","new","history","read","add","cancel","run","submit","lookup","events","resume").contains(route))
             throw new Problem(404,"接口不存在");
         boolean state=route.equals("state");
         if(!x.getRequestMethod().equals(state?"GET":"POST")) throw new Problem(405,"请求方法错误");
@@ -511,6 +514,27 @@ public final class AgentServer implements AutoCloseable {
                     fields(body,"thread","id");
                     yield Map.of("cancelled",workspace.cancel(string(body,"thread"),string(body,"id")));
                 }
+                case "submit" -> {
+                    fields(body,"thread","requestId","question","model");
+                    yield workspace.submit(string(body,"thread"),string(body,"question"),
+                            flag(body,"model",false),string(body,"requestId"));
+                }
+                case "lookup" -> {
+                    fields(body,"thread","requestId");
+                    yield workspace.lookup(string(body,"thread"),string(body,"requestId"));
+                }
+                case "resume" -> {
+                    fields(body,"thread","id","requestId");
+                    yield workspace.resume(string(body,"thread"),string(body,"id"),string(body,"requestId"));
+                }
+                case "events" -> {
+                    fields(body,"thread","id","after");
+                    if(body.has("after") && (!body.get("after").isIntegralNumber() ||
+                            !body.get("after").canConvertToInt() || body.get("after").intValue()<0))
+                        throw new Problem(400,"after 应为非负整数");
+                    observe(x,string(body,"thread"),string(body,"id"),body.path("after").asInt(0));
+                    yield null;
+                }
                 case "run" -> {
                     fields(body,"thread","question","model");
                     var run=workspace.start(string(body,"thread"),string(body,"question"),flag(body,"model",false));
@@ -520,6 +544,10 @@ public final class AgentServer implements AutoCloseable {
                 default -> throw new Problem(404,"接口不存在");
             };
             return result==null?null:JSON.writeValueAsBytes(result);
+        } catch(RunJournal.Missing missing) {
+            throw new Problem(404,"未找到本会话的请求。");
+        } catch(RunJournal.Conflict conflict) {
+            throw new Problem(409,conflict.getMessage());
         } catch(AgentWorkspace.Busy busy) {
             throw new Problem(429,"当前对话或工作区已满，请等待任务完成后再试");
         } catch(IllegalArgumentException invalid) {
@@ -527,11 +555,47 @@ public final class AgentServer implements AutoCloseable {
         }
     }
 
-    private void stream(HttpExchange x,AgentWorkspace.Run run) {
+    private void observe(HttpExchange x,String thread,String id,int after) throws IOException,SQLException {
+        if(!subscribers.tryAcquire()) throw new Problem(429,"事件连接数已达上限，请稍后续收。");
+        try {
+            // Check ownership and cursor before committing the HTTP status.
+            var batch=workspace.events(thread,id,after);
+            eventHeaders(x);
+            x.sendResponseHeaders(200,0);
+            try {
+                var stream=x.getResponseBody();
+                while(true) {
+                    for(var frame:batch.frames()) {
+                        stream.write(("id: "+frame.seq()+"\nevent: "+frame.event()+"\ndata: ")
+                                .getBytes(StandardCharsets.UTF_8));
+                        stream.write(JSON.writeValueAsBytes(frame));
+                        stream.write('\n');
+                        stream.write('\n');
+                        after=frame.seq();
+                    }
+                    if(batch.frames().isEmpty() && !batch.terminal())
+                        stream.write(": keep-alive\n\n".getBytes(StandardCharsets.UTF_8));
+                    stream.flush();
+                    if(batch.terminal()) return;
+                    batch=workspace.follow(thread,id,after);
+                }
+            } catch(InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            } catch(IOException | SQLException disconnected) {
+                // Headers are committed. Readers can always resume from their last full frame.
+            }
+        } finally {subscribers.release();}
+    }
+
+    private static void eventHeaders(HttpExchange x) {
         var h=x.getResponseHeaders();
         h.set("Content-Type","text/event-stream; charset=utf-8");
         h.set("Cache-Control","no-store");
         h.set("X-Content-Type-Options","nosniff");
+    }
+
+    private void stream(HttpExchange x,AgentWorkspace.Run run) {
+        eventHeaders(x);
         try {
             workspace.execute(run,(event,value)->{
                 if(event.equals("start")) x.sendResponseHeaders(200,0);

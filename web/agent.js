@@ -12,6 +12,8 @@ const icons = {
   attach: 'M20 11 10 21a5 5 0 0 1-7-7L14 3a4 4 0 0 1 6 6L9 19a2 2 0 0 1-3-3L16 6',
   send: 'M12 20V4m-7 7 7-7 7 7', stop: 'M6 6h12v12H6z',
   refresh: 'M20 11a8 8 0 1 0-2 6M20 5v6h-6',
+  resume: 'M3 12a9 9 0 1 0 3-6M3 3v5h5M10 8l6 4-6 4Z',
+  pause: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM10 9v6m4-6v6',
   search: 'M18 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M16 16l5 5',
   paper: 'M5 3h10l4 4v14H5zM14 3v5h5M8 12h8M8 16h6',
   book: 'M4 4h13a2 2 0 0 1 2 2v14H7a3 3 0 0 1-3-3zM4 17a3 3 0 0 1 3-3h12M9 4v6l2-1 2 1V4',
@@ -29,6 +31,7 @@ const toolInfo = {
 };
 let state = null, thread = '', historyRows = [], creating = false, selected = '';
 const streams=new Map(), sending=new Set(), stopping=new Set();
+const outbox=new Map(), fallback=new Set(), recovered=new Set();
 const drafts = new Map();
 const element = (tag, className, text) => {
   const n = document.createElement(tag);
@@ -85,9 +88,11 @@ function controls() {
   $('newChat').disabled=offline || creating;
   const count=historyRows.filter(pending).length;
   const full=state && count>=state.limits.perThread;
-  $('go').disabled=offline || full || sending.has(thread) || !$('compose').value.trim();
+  $('go').disabled=offline || full || outbox.has(thread) || !$('compose').value.trim();
+  $('messages').querySelectorAll('.resume-run').forEach(b=>b.disabled=offline || full || outbox.has(thread));
   $('counter').textContent=$('compose').value.length+' / 2048';
-  $('bottomHint').textContent=full?'本对话已满，可切换到其他对话继续':
+  $('bottomHint').textContent=outbox.has(thread)?(sending.has(thread)?'正在核对请求，请稍候…':'请先核对上次请求的接单结果'):
+    full?'本对话已满，可切换到其他对话继续':
     count?'新请求会排在本对话的上一轮之后':modelOn()?'模型运行在本机 · 请核对重要信息':'工具模式 · 可直接输入算式或检索词';
 }
 function fill(value) {
@@ -108,11 +113,16 @@ $('compose').addEventListener('keydown',e=>{
     if(!$('go').disabled) $('chat').requestSubmit();
   }
 });
-async function api(path,data,stream=false) {
+async function api(path,data,signal) {
   const opts=data===undefined?{}:{method:'POST',body:JSON.stringify(data),headers:{'Content-Type':'application/json'}};
-  const r=await fetch('/api/agent/'+path,{...opts,cache:'no-store',redirect:'error'});
-  if(!r.ok) throw new Error((await r.json()).error || '本机服务出现错误');
-  return stream?r:r.json();
+  const r=await fetch('/api/agent/'+path,{...opts,cache:'no-store',redirect:'error',signal});
+  if(!r.ok) {
+    const problem=await r.json().catch(()=>null);
+    const error=new Error(problem?.error || '本机服务出现错误');
+    error.status=r.status;
+    throw error;
+  }
+  return path==='events'?r:r.json();
 }
 function suggestions() {
   const smart=modelOn();
@@ -157,7 +167,7 @@ function renderNav() {
     if(runs.length) {
       const label=runs.some(r=>r.status==='RUNNING')?'运行中':runs[0].status==='STOPPING'?'停止中':'排队中';
       b.append(element('small','run-count',label+(runs.length>1?' +1':'')));
-    }
+    } else if(outbox.has(t.id)) b.append(element('small','run-count','待核对'));
     return b;
   }));
   $('documents').replaceChildren(...state.documents.map(d=>{
@@ -181,7 +191,8 @@ function renderNav() {
   }));
   $('limits').textContent='每轮最多 '+state.maxSteps+' 次工具调用。资料在本机对话间共享，只读工具不会写入工单。';
 }
-function trace(result,waitMs) {
+function trace(turn) {
+  const {result,waitMs,resumedFrom,reusedSteps}=turn || {};
   const panel=$('trace');
   panel.replaceChildren();
   if(!result) {
@@ -193,6 +204,10 @@ function trace(result,waitMs) {
     MODEL_UNAVAILABLE:'模型不可用',REPEATED:'重复调用',LIMIT:'达到步数上限',UNGROUNDED:'来源待核对',TIMEOUT:'执行超时',ERROR:'运行异常'};
   const ok=['DONE','RUNNING','QUEUED'].includes(result.status);
   panel.append(element('span','status'+(ok?'':' warn'),stateLabels[result.status]||'未完成'));
+  if(resumedFrom) {
+    panel.append(element('p','lineage','接续 '+shortId(resumedFrom)+' · 复用 '+reusedSteps+' 步'));
+    panel.append(element('p','','以下统计含原任务已保存的用量。'));
+  }
   if(result.status==='QUEUED') {
     panel.append(element('p','queue-note','同一对话按提交顺序执行。等待时可以切换对话，查看其他结果。'));
     return;
@@ -208,12 +223,72 @@ function trace(result,waitMs) {
   result.steps.forEach(step=>{
     const row=element('details');
     const summary=element('summary');
+    if(step.number<=reusedSteps) summary.append(element('span','reused','复用'));
     summary.append(element('span','',step.number+'. '+step.tool),document.createTextNode(step.ok?'  ·  '+step.elapsedMs+' ms':'  ·  失败'));
     row.append(summary,element('pre','','输入\n'+(step.input||'（空）')+'\n\n结果\n'+step.output));
     row.open=step.tool==='calculate' || !step.ok;
     panel.append(row);
   });
 }
+function shortId(id) { return '#'+id.slice(0,8); }
+function relatedTurn(id,label) {
+  const text=label+' '+shortId(id);
+  if(!historyRows.some(row=>row.id===id)) return element('span','relation',text);
+  const link=button('relation',text,()=>{
+    const target=document.getElementById('run-'+id);
+    target?.focus({preventScroll:true});
+    target?.scrollIntoView({block:'center'});
+  });
+  link.title='跳转到对应轮次';
+  return link;
+}
+function interrupted(row) {
+  const card=element('div','recovery'+(row.resumedBy?' linked':''));
+  const title=element('div','answer');
+  title.append(icon('pause'),document.createTextNode('运行中断 · 已保存 '+row.result.steps.length+' 步'));
+  card.append(title);
+  if(row.resumedBy) {
+    card.append(element('p','','已从这里继续，原记录保留。'),relatedTurn(row.resumedBy,'查看后续'));
+  } else if(row.resumable) {
+    card.append(element('p','','已暂停。确认后沿用当时的对话和资料，已保存的步骤不会重复执行。'));
+    const next=button('primary resume-run','从这里继续',()=>askToResume(row));
+    next.prepend(icon('resume'));
+    next.disabled=outbox.has(thread) || historyRows.filter(pending).length>=state.limits.perThread;
+    card.append(next);
+  } else {
+    card.append(element('p','no-snapshot',row.resumeHint || '没有可用的运行快照。可重新编辑问题后发起新任务。'));
+  }
+  return card;
+}
+let resumeTarget=null;
+function askToResume(row) {
+  resumeTarget={thread,row};
+  $('resumeQuestion').textContent=row.question;
+  const steps=row.result.steps;
+  $('resumeSteps').replaceChildren(element('strong','',steps.length?'复用已保存的 '+steps.length+' 步':'尚未保存工具步骤'));
+  for(const step of steps) {
+    const line=element('p');
+    const name=Object.hasOwn(toolInfo,step.tool)?toolInfo[step.tool][0]:'工具';
+    line.append(element('span','',step.number+'. '+name),element('code','',step.tool),
+      element('small',step.ok?'reused':'no-snapshot',step.ok?'已完成':'已记录失败'));
+    $('resumeSteps').append(line);
+  }
+  $('confirmResume').disabled=false;
+  $('resumeDialog').showModal();
+}
+$('resumeDialog').addEventListener('close',()=>{resumeTarget=null;});
+$('confirmResume').onclick=()=>{
+  const target=resumeTarget;
+  $('confirmResume').disabled=true;
+  $('resumeDialog').close();
+  if(!target || target.thread!==thread || outbox.has(thread)) return;
+  const row=historyRows.find(r=>r.id===target.row.id);
+  if(!row?.resumable || row.resumedBy) {
+    notice('该轮次已变更，请查看最新进度。');
+    return;
+  }
+  submit({thread,requestId:crypto.randomUUID(),path:'resume',id:row.id,question:row.question});
+};
 function renderConversation(preserveScroll=false) {
   const feed=$('feed'), top=feed.scrollTop;
   const follow=!preserveScroll || feed.scrollHeight-feed.clientHeight-top<24;
@@ -222,13 +297,22 @@ function renderConversation(preserveScroll=false) {
   for(const row of historyRows) {
     const r=row.result;
     const turn=element('article','turn');
+    turn.id='run-'+row.id;
+    turn.tabIndex=-1;
     const author=element('div','author');
     author.append(glyph('logo','mark'),document.createTextNode('TaskPilot'),element('small','',row.mode==='tools'?'本地工具':row.mode));
     turn.append(element('div','question',row.question),author);
+    if(row.resumedFrom) {
+      const origin=element('div','origin');
+      origin.append(icon('resume'),relatedTurn(row.resumedFrom,'接续自'),element('span','reused','复用 '+row.reusedSteps+' 步'));
+      turn.append(origin);
+    }
     if(pending(row)) {
       const last=r.steps.at(-1);
       const queued=r.status==='QUEUED';
       const status=element('div','pending',queued?'等待执行…':last?'已完成 '+last.tool+'，正在继续…':'正在处理请求…');
+      if(row.reconnecting) status.append(element('span','sync-tag','正在重连 · 已收 '+row.lastSeq+' 条事件'));
+      else if(fallback.has(row.id)) status.append(element('span','sync-tag','正在核对历史'));
       const current=thread;
       const stop=button('cancel-run',queued?'取消排队':'停止',()=>cancelRun(current,row.id));
       if(!$('stop'))stop.id='stop';
@@ -236,7 +320,7 @@ function renderConversation(preserveScroll=false) {
       status.append(stop);
       turn.append(status);
     } else {
-      turn.append(element('div','answer',r.answer));
+      turn.append(r.status==='INTERRUPTED'?interrupted(row):element('div','answer',r.answer));
       const links=element('div','sources');
       const refs=new Map((r.references?.length?r.references:r.steps.flatMap(s=>s.sources)).map(s=>[s.ref,s]));
       for (const source of refs.values()) {
@@ -244,11 +328,13 @@ function renderConversation(preserveScroll=false) {
       }
       if(refs.size) turn.append(links);
       const meta=element('div','turn-meta');
-      meta.append(button('',r.steps.length+' 次工具调用 · 查看详情',()=>{
-        trace(r,row.waitMs);
+      const count=row.resumedFrom?'本轮新增 '+Math.max(0,r.steps.length-row.reusedSteps)+' 步':r.steps.length+' 次工具调用';
+      meta.append(button('',count+' · 查看详情',()=>{
+        trace(row);
         if(matchMedia('(max-width:1040px)').matches) openSide('inspector');
         document.querySelector('.trace-scroll').scrollTop=0;
       }));
+      if(recovered.has(row.id)) meta.prepend(element('span','sync-tag','已找回原任务'));
       if(r.status==='DONE') {
         meta.append(button('','保存为资料',()=>newDoc(row.question,r.answer)),
           button('','复制回答',async e=>{
@@ -261,12 +347,57 @@ function renderConversation(preserveScroll=false) {
     $('messages').append(turn);
   }
   const latest=historyRows.at(-1);
-  trace(latest?.result,latest?.waitMs);
+  trace(latest);
   feed.scrollTop=follow?feed.scrollHeight:top;
 }
 let switchId=0, syncId=0, poll;
+function watch(row) {
+  if(document.hidden || row.thread!==thread || !row.requestId || !pending(row) ||
+     fallback.has(row.id) || streams.has(row.id)) return;
+  streams.set(row.id,row);
+  // Several tabs sharing one HTTP/1.1 origin could otherwise occupy every
+  // browser connection with duplicate readers, including the cancellation slot.
+  if(!navigator.locks) { follow(row); return; }
+  navigator.locks.request('taskpilot.events.'+row.id,{ifAvailable:true},lock=>{
+    if(streams.get(row.id)!==row) return;
+    if(lock) return follow(row);
+    // Another tab is reading. Reload its committed cursor before trying
+    // again, so we can take over if it closes or switches conversations.
+    stopWatching(row);
+    schedulePoll();
+  }).catch(()=>useHistory(row));
+}
+function stopWatching(row) {
+  if(streams.get(row.id)!==row) return;
+  streams.delete(row.id);
+  row.controller?.abort();
+}
+function releaseReaders() {
+  clearTimeout(poll);
+  for(const row of streams.values()) stopWatching(row);
+}
+function useHistory(row) {
+  if(streams.get(row.id)!==row) return;
+  stopWatching(row);
+  row.reconnecting=false;
+  fallback.add(row.id);
+  if(thread===row.thread) renderConversation(true);
+  syncState(true).catch(schedulePoll);
+}
 function mergeRows(rows,id) {
-  const result=rows.map(row=>streams.get(row.id)||row);
+  const result=rows.map(row=>{
+    row.thread=id;
+    const live=streams.get(row.id);
+    // A committed terminal snapshot wins even if a previous reader is still reconnecting.
+    if(!pending(row)) {
+      if(live) stopWatching(live);
+      fallback.delete(row.id);
+      return row;
+    }
+    if(live) return live;
+    watch(row);
+    return row;
+  });
   for(const live of streams.values()) {
     if(live.thread===id && !result.includes(live)) result.push(live);
   }
@@ -277,20 +408,27 @@ async function switchTo(next) {
   const rows=await api('history',{thread:next});
   if(version!==switchId) return;
   if(thread) drafts.set(thread,$('compose').value);
+  if(thread!==next) releaseReaders();
   thread=next;
   historyRows=mergeRows(rows,thread);
-  sessionStorage.setItem('taskpilot.thread',thread);
-  closeSide(); notice(); renderNav();renderConversation();
+  saveSession('taskpilot.thread',thread);
+  closeSide(); notice(); renderNav();renderConversation();renderOutbox();
   fill(drafts.get(thread)||'');
   if(!matchMedia('(min-width:761px)').matches) $('compose').blur();
   schedulePoll();
+  if(outbox.has(thread)) reconcile(outbox.get(thread));
 }
-// After a reload an in-flight run has no local SSE reader. Poll only while such a run exists.
+// Keep legacy runs and clients without an available stream slot in sync.
 function schedulePoll() {
   clearTimeout(poll);
+  if(document.hidden) return;
   if(state.activeRuns.some(r=>!streams.has(r.id)) ||
       historyRows.some(row=>pending(row) && !streams.has(row.id))) {
-    poll=setTimeout(()=>syncState(true).catch(showError),1200);
+    poll=setTimeout(()=>syncState(true).catch(()=>{
+      $('connection').className='down';
+      $('connection').textContent='正在恢复连接';
+      poll=setTimeout(schedulePoll,4000);
+    }),1200);
   }
 }
 async function syncState(includeHistory=false) {
@@ -307,12 +445,13 @@ async function syncState(includeHistory=false) {
     const changed=next.length!==historyRows.length || next.some((row,i)=>{
       const old=historyRows[i];
       return row.id!==old.id || row.result.status!==old.result.status ||
-        row.result.steps.length!==old.result.steps.length || row.waitMs!==old.waitMs;
+        row.result.steps.length!==old.result.steps.length || row.waitMs!==old.waitMs ||
+        row.resumedBy!==old.resumedBy || row.resumable!==old.resumable || row.resumeHint!==old.resumeHint;
     });
     historyRows=next;
     if(changed) renderConversation(true);
   }
-  if(navChanged) renderNav();
+  if(navChanged || $('connection').className==='down') renderNav();
   controls(); schedulePoll();
 }
 // Notify peers without sharing prompts. Only user-driven changes announce
@@ -324,11 +463,15 @@ function wake() {
   wakeTimer=setTimeout(()=>{
     wakeTimer=null;
     syncState(true).catch(showError);
+    if(outbox.has(thread)) reconcile(outbox.get(thread));
   },50);
 }
 peers?.addEventListener('message',wake);
 window.addEventListener('focus',wake);
-document.addEventListener('visibilitychange',wake);
+window.addEventListener('online',wake);
+document.addEventListener('visibilitychange',()=>document.hidden?releaseReaders():wake());
+window.addEventListener('pagehide',releaseReaders);
+window.addEventListener('pageshow',event=>{ if(event.persisted) wake(); });
 async function refresh(next) {
   const oldMode=state?$('mode').value:null;
   const view=switchId;
@@ -338,7 +481,7 @@ async function refresh(next) {
   if(state.model) $('mode').append(new Option(state.model,'model'));
   $('mode').value=state.model && oldMode!=='tools'?'model':'tools';
   suggestions();
-  const previous=next || thread || sessionStorage.getItem('taskpilot.thread');
+  const previous=next || thread || loadSession('taskpilot.thread');
   await switchTo(state.threads.some(t=>t.id===previous)?previous:state.threads[0].id);
 }
 $('refresh').onclick=()=>refresh().catch(showError);
@@ -417,83 +560,231 @@ async function cancelRun(current,id) {
     if(current===thread) renderConversation();
   }
 }
-async function consume(r,row) {
-  const reader=r.body.pipeThrough(new TextDecoderStream()).getReader();
-  let buffer='', done=false;
+// Each reader owns its cursor. A partial frame, gap or foreign run cannot advance it.
+function applyPacket(row,frame) {
+  const fields={};
+  for(const line of frame.split('\n')) {
+    if(line.startsWith(':')) continue;
+    const at=line.indexOf(':');
+    if(at>0) fields[line.slice(0,at)]=line.slice(at+1).trimStart();
+  }
+  if(!fields.data) return;
+  const {event,value,id,thread:owner,seq}=JSON.parse(fields.data);
+  if(id!==row.id || owner!==row.thread || !Number.isSafeInteger(seq) || seq!==row.lastSeq+1 ||
+     fields.event!==event || fields.id!==String(seq)) throw new Error('任务事件或顺序不匹配');
+  switch(event) {
+    case 'start':
+      if(seq!==1 || value.id!==id || value.thread!==owner) throw new Error('任务编号不匹配');
+      break;
+    case 'running':
+      if(seq!==2 || !Number.isSafeInteger(value.waitMs) || value.waitMs<0) throw new Error('执行状态不匹配');
+      // A queued continuation already carries the parent's prefix in history.
+      // Its first running frame is followed by the same prefix as step events.
+      row.result.steps=[];
+      row.result.status='RUNNING';
+      row.waitMs=value.waitMs;
+      break;
+    case 'step':
+      if(row.result.status!=='RUNNING' || value.number!==row.result.steps.length+1 ||
+         !Array.isArray(value.sources)) throw new Error('步骤顺序不匹配');
+      row.result.steps.push(value);
+      break;
+    case 'finish':
+      if(!Array.isArray(value.steps) || typeof value.answer!=='string' ||
+         !value.status || ['QUEUED','RUNNING'].includes(value.status)) throw new Error('终态无效');
+      row.result=value;
+      break;
+    default: throw new Error('未知事件');
+  }
+  if(row.reconnecting) recovered.add(row.id);
+  row.reconnecting=false;
+  row.lastSeq=seq;
+  if(thread===owner) {
+    renderConversation();
+    controls();
+  }
+  if(event!=='step') renderNav();
+}
+async function consume(response,row,heartbeat) {
+  const reader=response.body.pipeThrough(new TextDecoderStream('utf-8',{fatal:true})).getReader();
+  let buffer='';
   try {
-    for(;;) {
-      const chunk=await reader.read();
-      if(chunk.done)break;
-      buffer+=chunk.value;
-      let n;
-      while((n=buffer.indexOf('\n\n'))>=0) {
-        const line=buffer.slice(0,n).split('\n').find(s=>s.startsWith('data: '));
-        buffer=buffer.slice(n+2);
-        if(!line)continue;
-        const packet=JSON.parse(line.slice(6));
-        const {event,value,id}=packet;
-        if(packet.thread!==row.thread || !id || done ||
-            (row.id ? id!==row.id || event==='start' :
-              event!=='start' || value.id!==id || value.thread!==row.thread)) {
-          throw new Error('收到不匹配的任务事件，已停止显示。');
-        }
-        if(event==='start') {
-          row.id=id;
-          sending.delete(row.thread);
-          streams.set(id,row);
-          peers?.postMessage('changed');
-          const t=state.threads.find(t=>t.id===row.thread);
-          if(t && !t.count) {t.title=row.question;t.count=1;}
-        } else if(event==='running') {
-          row.result.status='RUNNING';
-          row.waitMs=value.waitMs;
-        } else if(event==='step') {
-          row.result.steps.push(value);
-        } else if(event==='finish') {
-          row.result=value;
-          done=true;
-        }
-        if(thread===row.thread) {
-          historyRows=mergeRows(historyRows,thread);
-          renderConversation(); controls();
-        }
-        if(event!=='step') renderNav();
+    while(pending(row) && streams.get(row.id)===row) {
+      const {done,value}=await reader.read();
+      if(done) break;
+      heartbeat();
+      buffer=(buffer+value).replaceAll('\r\n','\n');
+      let end;
+      while((end=buffer.indexOf('\n\n'))>=0 && streams.get(row.id)===row && pending(row)) {
+        applyPacket(row,buffer.slice(0,end));
+        buffer=buffer.slice(end+2);
       }
     }
-    if(!done) throw new Error('响应中断，正在核对已保存的步骤。');
   } finally {
-    if(!done) await reader.cancel().catch(()=>{});
+    await reader.cancel().catch(()=>{});
   }
 }
-$('chat').onsubmit=async e=>{
-  e.preventDefault();
-  const q=$('compose').value.trim(), current=thread, model=modelOn();
-  if(!q || !current || $('go').disabled)return;
-  sending.add(current);
-  notice();
-  const row={thread:current,question:q,mode:model?state.model:'tools',result:{status:'QUEUED',steps:[]}};
-  $('compose').value=''; $('compose').style.height='';
-  controls();
-  try {
-    const response=await api('run',{thread:current,question:q,model},true);
-    await consume(response,row);
-  } catch(error) {
-    if(current===thread) {
-      if(!row.id && !$('compose').value) $('compose').value=q;
-      showError(error);
-    } else if(!row.id && !drafts.get(current)) drafts.set(current,q);
-  } finally {
-    if(row.id) {
-      streams.delete(row.id);
-      peers?.postMessage('changed');
+async function follow(row) {
+  const pauses=[250,750,1500];
+  for(let failures=0;streams.get(row.id)===row;) {
+    const after=row.lastSeq;
+    row.controller=new AbortController();
+    // The server emits a comment every 8 s. Even a half-open connection
+    // without a TCP error must eventually reconnect from its last full frame.
+    let idle;
+    const heartbeat=()=>{
+      clearTimeout(idle);
+      idle=setTimeout(()=>row.controller.abort(),25000);
+    };
+    heartbeat();
+    try {
+      const response=await api('events',{thread:row.thread,id:row.id,after},row.controller.signal);
+      await consume(response,row,heartbeat);
+    } catch(error) {
+      if(error.status===404 || error.status===409) failures=pauses.length;
+    } finally {
+      clearTimeout(idle);
     }
-    else sending.delete(current);
-    controls();
-    // The stream contains only our run. Other clients may have submitted
-    // earlier turns to this conversation, so also read the canonical history.
-    syncState(true).catch(showError);
+    if(streams.get(row.id)!==row) return;
+    if(!pending(row)) break;
+    if(row.lastSeq>after) failures=0;
+    if(failures===pauses.length) return useHistory(row);
+    row.reconnecting=true;
+    if(thread===row.thread) renderConversation(true);
+    await new Promise(resolve=>setTimeout(resolve,pauses[failures++]));
   }
+  if(streams.get(row.id)!==row) return;
+  stopWatching(row);
+  if(thread===row.thread) renderConversation(true);
+  if(!pending(row)) peers?.postMessage('changed');
+  syncState(true).catch(schedulePoll);
+}
+window.addEventListener('offline',()=>{
+  for(const row of streams.values()) row.controller?.abort();
+});
+
+// Persist only IDs, never prompts, document contents, results or model settings.
+// The full intent lives in this tab's memory only, for an explicit same-key retry.
+const receiptKey='taskpilot.outbox';
+function loadSession(key) {
+  try { return sessionStorage.getItem(key); } catch { return null; }
+}
+function saveSession(key,value) {
+  try {
+    if(value===null) sessionStorage.removeItem(key);
+    else sessionStorage.setItem(key,value);
+  } catch { /* in-memory recovery is still available */ }
+}
+function restoreOutbox() {
+  try {
+    const valid=s=>typeof s==='string' && /^[a-zA-Z0-9_-]{1,80}$/.test(s);
+    for(const {thread,requestId} of JSON.parse(loadSession(receiptKey)||'[]')) {
+      if(valid(thread) && valid(requestId)) outbox.set(thread,{thread,requestId});
+    }
+  } catch { saveSession(receiptKey,null); }
+}
+function persistOutbox() {
+  const entries=Array.from(outbox.values(),({thread,requestId})=>({thread,requestId}));
+  saveSession(receiptKey,entries.length?JSON.stringify(entries):null);
+}
+function renderOutbox() {
+  const panel=$('outbox'),intent=outbox.get(thread);
+  panel.replaceChildren();
+  panel.hidden=!intent || (!intent.uncertain && sending.has(thread));
+  if(panel.hidden) return;
+  const busy=sending.has(thread);
+  panel.append(element('p','',busy?'正在按原编号核对是否已接单…':
+    (intent.message || '上次请求的接单结果未知。')+' 编号 '+shortId(intent.requestId)));
+  if(busy) return;
+  if(!intent.path) panel.append(element('p','','刷新后只保留请求编号，无法直接重发。'));
+  panel.append(button('','核对接单',()=>reconcile(intent)));
+  if(intent.path) panel.append(button('','原编号重试',()=>submit(intent)));
+  panel.append(button('','放弃核对',()=>{
+    if(confirm('服务可能已接单。放弃核对不会取消任务，再次发送可能重复执行。确定放弃核对？')) {
+      clearIntent(intent);
+      syncState(true).catch(showError);
+    }
+  }));
+}
+function clearIntent(intent) {
+  if(outbox.get(intent.thread)!==intent) return;
+  outbox.delete(intent.thread);
+  persistOutbox();
+  renderNav();renderOutbox();controls();
+}
+function accepted(intent,receipt) {
+  const owner=intent.thread;
+  if(!receipt?.id || receipt.thread!==owner || receipt.requestId!==intent.requestId ||
+     (intent.path==='resume' && receipt.resumedFrom!==intent.id) ||
+     (intent.path==='submit' && receipt.resumedFrom)) throw new Error('请求编号不匹配');
+  if(intent.uncertain || receipt.replayed) recovered.add(receipt.id);
+  const existing=thread===owner && historyRows.some(row=>row.id===receipt.id);
+  if(intent.path && !existing && !streams.has(receipt.id)) {
+    const row={...receipt,question:intent.question,lastSeq:0,result:{status:'QUEUED',steps:[]}};
+    watch(row);
+    if(thread===owner) {
+      const parent=historyRows.find(item=>item.id===receipt.resumedFrom);
+      if(parent) { parent.resumedBy=receipt.id; parent.resumable=false; }
+      historyRows.push(row);
+    }
+  }
+  const t=state.threads.find(t=>t.id===owner);
+  if(t && !t.count && intent.question) { t.title=intent.question; t.count=1; }
+  clearIntent(intent);
+  if(thread===owner) renderConversation();
+  peers?.postMessage('changed');
+  // Include earlier turns submitted by other clients in canonical order.
+  syncState(true).catch(schedulePoll);
+}
+async function lookup(intent) {
+  intent.uncertain=true;
+  renderOutbox();
+  try {
+    const {thread,requestId}=intent;
+    accepted(intent,await api('lookup',{thread,requestId},AbortSignal.timeout(8000)));
+  } catch(error) {
+    intent.message=error.status===404?'暂未查到原请求，请稍后核对。':'接单结果未知，请恢复连接后核对。';
+  }
+}
+function settled(intent) {
+  sending.delete(intent.thread);
+  renderOutbox(); controls();
+}
+async function reconcile(intent) {
+  if(sending.has(intent.thread) || outbox.get(intent.thread)!==intent) return;
+  sending.add(intent.thread);
+  try { await lookup(intent); } finally { settled(intent); }
+}
+async function submit(intent) {
+  const {thread:owner,path,requestId,question,model,id}=intent;
+  if(sending.has(owner) || (outbox.has(owner) && outbox.get(owner)!==intent)) return;
+  sending.add(owner);
+  outbox.set(owner,intent);
+  persistOutbox();
+  notice(); controls();renderOutbox();
+  const body=path==='resume'?{thread:owner,id,requestId}:{thread:owner,question,model,requestId};
+  try {
+    accepted(intent,await api(path,body,AbortSignal.timeout(15000)));
+  } catch(error) {
+    if(error.status>=400 && error.status<500) {
+      clearIntent(intent);
+      if(thread===owner) {
+        if(path==='submit' && !$('compose').value) fill(question);
+        showError(error);
+      } else if(path==='submit' && !drafts.get(owner)) drafts.set(owner,question);
+      syncState(true).catch(schedulePoll);
+    } else await lookup(intent);
+  } finally { settled(intent); }
+}
+$('chat').onsubmit=e=>{
+  e.preventDefault();
+  const question=$('compose').value.trim();
+  if(!question || !thread || $('go').disabled)return;
+  const intent={path:'submit',thread,question,model:modelOn(),requestId:crypto.randomUUID()};
+  $('compose').value=''; $('compose').style.height='';
+  submit(intent);
 };
+restoreOutbox();
 refresh().catch(error=>{
   $('connection').className='down';
   $('connection').textContent='连接失败';

@@ -11,7 +11,8 @@ import static dev.taskpilot.KnowledgeIndex.Source;
 /** Iterative policy: decide, execute one host tool, then let the model inspect its observation. */
 public final class AgentLoop {
     public static final int MAX_STEPS=6;
-    private static final long BUDGET_NANOS = Duration.ofSeconds(120).toNanos();
+    static final long BUDGET_MILLIS=Duration.ofSeconds(120).toMillis();
+    private static final long BUDGET_NANOS=Duration.ofMillis(BUDGET_MILLIS).toNanos();
     private static final Pattern REF=Pattern.compile("\\[(D[0-9]+(?:\\.[0-9]+)?)\\]");
     private static final Pattern FORMULA=Pattern.compile("(?i)^(?:计算|算一下|帮我算|算|calculate|calc)?[\\s:：]*([+\\-*/%()\\d\\s.×÷]+)[=？?]?$");
     public record Exchange(String question, String answer,List<Source> references) {
@@ -25,8 +26,16 @@ public final class AgentLoop {
     public record Frame(String question,List<Exchange> history,Map<String,String> tools,List<Step> steps,
                         String feedback,long remainingMs) {}
     public record Result(String status,String answer,List<Step> steps,int modelCalls,
-                         int inputTokens,int outputTokens,long elapsedMs,List<Source> references) {
+                         int inputTokens,int outputTokens,long elapsedMs,List<Source> references,
+                         int corrections,int duplicates) {
+        Result withStatus(String phase,String message) {
+            return new Result(phase,message,steps,modelCalls,inputTokens,outputTokens,elapsedMs,
+                    references,corrections,duplicates);
+        }
         public Result { steps=List.copyOf(steps); references=references==null?List.of():List.copyOf(references); }
+        public Result(String status,String answer,List<Step> steps,int modelCalls,int inputTokens,int outputTokens,long elapsedMs,List<Source> references) {
+            this(status,answer,steps,modelCalls,inputTokens,outputTokens,elapsedMs,references,0,0);
+        }
         public Result(String status,String answer,List<Step> steps,int modelCalls,int inputTokens,int outputTokens,long elapsedMs) {
             this(status,answer,steps,modelCalls,inputTokens,outputTokens,elapsedMs,List.of());
         }
@@ -41,11 +50,20 @@ public final class AgentLoop {
         this.tools=Objects.requireNonNull(tools);
     }
     private static final class Progress {
-        final long start=System.nanoTime();
+        final long start;
         final List<Step> steps=new ArrayList<>();
-        int calls,promptTokens,replyTokens;
+        int calls,promptTokens,replyTokens,corrections,duplicates;
+        Progress(Result saved) {
+            start=System.nanoTime()-saved.elapsedMs()*1_000_000L;
+            steps.addAll(saved.steps());
+            calls=saved.modelCalls();
+            promptTokens=saved.inputTokens();
+            replyTokens=saved.outputTokens();
+            corrections=saved.corrections();
+            duplicates=saved.duplicates();
+        }
         Result finish(String status,String text) {
-            return new Result(status,text,steps,calls,promptTokens,replyTokens,millis(start));
+            return new Result(status,text,steps,calls,promptTokens,replyTokens,millis(start),List.of(),corrections,duplicates);
         }
     }
     private static long millis(long start) { return (System.nanoTime()-start)/1_000_000L; }
@@ -54,13 +72,21 @@ public final class AgentLoop {
     }
 
     public Result run(String question,List<Exchange> prior,Consumer<Step> events) throws InterruptedException {
+        return continueFrom(question,prior,new Result("QUEUED","",List.of(),0,0,0,0),
+                snapshot->events.accept(snapshot.steps().getLast()));
+    }
+
+    // A checkpoint is taken only after a read-only tool completes. A model call in flight
+    // at a crash has no durable receipt. Resuming explicitly may repeat that model call.
+    Result continueFrom(String question,List<Exchange> prior,Result saved,Consumer<Result> checkpoint)
+            throws InterruptedException {
         if(question==null || question.isBlank() || question.length()>2048)
             throw new IllegalArgumentException("问题限 1 到 2048 个字符");
-        var progress=new Progress();
+        var progress=new Progress(saved);
         var seen=new HashSet<Decision>();
+        for(Step step:saved.steps()) seen.add(toolKey(step.tool(),step.input()));
         var history=List.copyOf(prior.subList(Math.max(0,prior.size()-4),prior.size()));
         String feedback="";
-        int corrections=0,duplicates=0;
         while(progress.steps.size()<MAX_STEPS) {
             interrupted();
             long left=BUDGET_NANOS-(System.nanoTime()-progress.start);
@@ -89,14 +115,14 @@ public final class AgentLoop {
                     var citations=verifiedSources(frame).values().stream()
                             .filter(s->input.contains("["+s.ref()+"]")).toList();
                     return new Result("DONE",input,progress.steps,progress.calls,progress.promptTokens,
-                            progress.replyTokens,millis(progress.start),citations);
+                            progress.replyTokens,millis(progress.start),citations,progress.corrections,progress.duplicates);
                 }
-                if(++corrections>1 || model==null) return progress.finish("UNGROUNDED","未能验证回答中的来源。可展开工具记录查看已查到的材料。");
+                if(++progress.corrections>1 || model==null) return progress.finish("UNGROUNDED","未能验证回答中的来源。可展开工具记录查看已查到的材料。");
                 feedback=reason;
                 continue;
             }
-            if(!seen.add(new Decision(action,input.replaceAll("\\s+"," "),0,0))) {
-                if (++duplicates>1) return progress.finish("REPEATED","检测到重复调用，已停止。请补充条件后再试。");
+            if(!seen.add(toolKey(action,input))) {
+                if (++progress.duplicates>1) return progress.finish("REPEATED","检测到重复调用，已停止。请补充条件后再试。");
                 feedback="该动作已完成，不会重复执行。请使用上一步的返回值，选择另一个工具或输出最终答案。";
                 continue;
             }
@@ -109,9 +135,13 @@ public final class AgentLoop {
                 step=new Step(progress.steps.size()+1,action,input,e.getMessage(),false,millis(start),List.of());
             }
             progress.steps.add(step);
-            events.accept(step);
+            checkpoint.accept(progress.finish("RUNNING",""));
         }
         return progress.finish("LIMIT","已达到 "+MAX_STEPS+" 步工具预算。请缩小任务范围。");
+    }
+
+    private static Decision toolKey(String tool,String input) {
+        return new Decision(tool,input.replaceAll("\\s+"," "),0,0);
     }
 
     private static Map<String,Source> verifiedSources(Frame f) {

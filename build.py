@@ -112,7 +112,7 @@ def build(options):
             test_classes.mkdir()
             run([javac, *("-J" + opt for opt in OPTS), "--release", "21", "-encoding", "UTF-8",
                  "-proc:none", "-sourcepath", test_classes, "-cp", archive, "-d", test_classes, *tests], tmp)
-            for entry in ("AgentTest", "AgentLoopTest", "WorkspaceTest", "ConversationTest", "ScheduleReplay", "SessionTest", "AgentRouteTest", "AgentPlannerTest", "AgentServerTest"):
+            for entry in ("AgentTest", "AgentLoopTest", "WorkspaceTest", "ConversationTest", "RecoveryTest", "ScheduleReplay", "SessionTest", "AgentRouteTest", "AgentPlannerTest", "AgentServerTest"):
                 if not (test_classes / "dev/taskpilot" / (entry + ".class")).is_file():
                     raise SystemExit(f"缺少 {entry}，无法完成回归测试。")
                 print("正在测试 " + entry, flush=True)

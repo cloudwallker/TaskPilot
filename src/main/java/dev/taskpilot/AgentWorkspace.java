@@ -7,6 +7,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import static dev.taskpilot.AgentLoop.*;
 import static dev.taskpilot.KnowledgeIndex.Document;
+import static dev.taskpilot.RunJournal.*;
 
 /** Single-user durable conversations. The JDBC lock is never held during inference or HTTP writes. */
 final class AgentWorkspace implements AutoCloseable {
@@ -14,7 +15,9 @@ final class AgentWorkspace implements AutoCloseable {
     static final class Busy extends RuntimeException {}
     record Conversation(String id,String title,int count) {}
     record DocInfo(String id,String title,int length) {}
-    record Message(String id,String question,String mode,Result result,Long waitMs) {}
+    record Message(String id,String question,String mode,Result result,Long waitMs,
+                   String requestId,String resumedFrom,String resumedBy,int reusedSteps,
+                   boolean resumable,String resumeHint,int lastSeq) {}
     private record Event(String name,Object value) {}
 
     static final class Run {
@@ -23,8 +26,11 @@ final class AgentWorkspace implements AutoCloseable {
         private final AgentLoop agent;
         // One running notification, up to MAX_STEPS checkpoints and one terminal event.
         private final BlockingQueue<Event> events=new ArrayBlockingQueue<>(MAX_STEPS+2);
-        private List<Step> steps=List.of();
-        private long admitted, started;
+        private Result saved=new Result("QUEUED","",List.of(),0,0,0,0);
+        private Request request;
+        private Snapshot original;
+        private Revision revision;
+        private long admitted, started, resumedElapsed;
         private boolean subscribed, terminal;
         private Thread worker;
 
@@ -40,7 +46,9 @@ final class AgentWorkspace implements AutoCloseable {
         private Long waitMs() { return started==0?null:(started-admitted)/1_000_000; }
         private long elapsed() { return started==0?0:(System.nanoTime()-started)/1_000_000; }
         private Result partial(String status,String message) {
-            return new Result(status,message,steps,0,0,0,elapsed());
+            return new Result(status,message,saved.steps(),saved.modelCalls(),saved.inputTokens(),
+                    saved.outputTokens(),Math.max(saved.elapsedMs(),resumedElapsed+elapsed()),List.of(),
+                    saved.corrections(),saved.duplicates());
         }
         private Map<String,String> summary() {
             return Map.of("id",id,"thread",thread,"status",terminal?"STOPPING":started==0?"QUEUED":"RUNNING");
@@ -48,6 +56,8 @@ final class AgentWorkspace implements AutoCloseable {
     }
     @FunctionalInterface interface Events { void emit(String event,Object data) throws IOException; }
     private final Connection db;
+    private final RunJournal journal;
+    private Revision revision;
     private final Model model;
     private final String modelName;
     private AgentTools tools;
@@ -55,7 +65,7 @@ final class AgentWorkspace implements AutoCloseable {
     static final int PARALLELISM=2, CAPACITY=4, PER_THREAD=2;
     private static final String INTERRUPT_PENDING=
             "UPDATE agent_runs SET phase='INTERRUPTED' WHERE phase IN ('QUEUED','RUNNING')";
-    private static final String INTERRUPTED="上次运行中断。已保留完成的步骤，未自动重试。";
+    static final String INTERRUPTED="上次运行中断。已保留完成的步骤，未自动重试。";
     private final Map<String,Run> pending=new LinkedHashMap<>();
     private boolean closing;
     private static final String FIRST="inbox";
@@ -75,6 +85,7 @@ final class AgentWorkspace implements AutoCloseable {
                       mode_name VARCHAR(100), phase VARCHAR(24), detail CLOB)""");
             q.execute("ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS wait_ms BIGINT");
             q.execute("CREATE INDEX IF NOT EXISTS agent_runs_thread ON agent_runs(thread_id,n)");
+            journal=new RunJournal(db);
             q.execute(INTERRUPT_PENDING);
             boolean seed;
             try(var rows=q.executeQuery("SELECT COUNT(*) FROM agent_threads")) { rows.next(); seed=rows.getInt(1)==0; }
@@ -98,6 +109,8 @@ final class AgentWorkspace implements AutoCloseable {
         try(var q=db.createStatement();var r=q.executeQuery("SELECT n,title,content FROM agent_docs ORDER BY n")){
             while(r.next()) documents.add(new Document("D"+r.getLong(1),r.getString(2),r.getString(3)));
         }
+        try {revision=Revision.of(documents);}
+        catch(IOException failure) {throw new SQLException("cannot fingerprint corpus",failure);}
         knowledge=new KnowledgeIndex(documents);
         tools=AgentTools.standard(knowledge);
     }
@@ -161,24 +174,86 @@ final class AgentWorkspace implements AutoCloseable {
     }
     synchronized List<Message> history(String thread) throws SQLException, IOException {
         requireThread(thread);
-        List<Message> messages=new ArrayList<>();
-        try(var q=db.prepareStatement("SELECT id,question,mode_name,phase,detail,wait_ms FROM agent_runs WHERE thread_id=? ORDER BY n DESC LIMIT 40")) {
-            q.setString(1,thread);
-            try(var r=q.executeQuery()) {
-                while(r.next()) {
-                    Result item=JSON.readValue(r.getString(5),Result.class);
-                    if (r.getString(4).equals("INTERRUPTED"))
-                        item=new Result("INTERRUPTED",INTERRUPTED,item.steps(),
-                                item.modelCalls(),item.inputTokens(),item.outputTokens(),item.elapsedMs());
-                    messages.add(new Message(r.getString(1),r.getString(2),r.getString(3),item,r.getObject(6,Long.class)));
-                }
-            }
+        var messages=new ArrayList<Message>();
+        for(var row:journal.history(thread)) {
+            var req=row.request();
+            String hint=row.resumeHint(modelName);
+            boolean interrupted=row.result().status().equals("INTERRUPTED");
+            if(interrupted && hint.isEmpty() && row.snapshot().revision().resolve(knowledge.documents())==null)
+                hint="资料已变更，无法使用原快照。";
+            messages.add(new Message(row.id(),row.question(),row.mode(),row.result(),row.waitMs(),
+                    req==null?null:req.key(),req==null?null:req.parent(),row.child(),
+                    req==null?0:req.reusedSteps(),interrupted && hint.isEmpty(),hint,row.lastSeq()));
         }
-        Collections.reverse(messages);
         return List.copyOf(messages);
     }
 
+    synchronized Receipt lookup(String thread,String key) throws SQLException,IOException {
+        var row=journal.byKey(thread,key);
+        if(row==null) throw new Missing();
+        return row.receipt(true);
+    }
+
+    synchronized Receipt submit(String thread,String question,boolean useModel,String key)
+            throws SQLException,IOException {
+        var row=journal.byKey(thread,key);
+        if(row!=null) {
+            if(row.request().parent()!=null || row.request().useModel()!=useModel ||
+                    !row.question().equals(question.strip()))
+                throw new Conflict("该请求编号已经绑定了不同的问题或模式。");
+            return row.receipt(true);
+        }
+        return admit(thread,question,useModel,new Request(key,useModel,null,0),null);
+    }
+
+    synchronized Receipt resume(String thread,String id,String key) throws SQLException,IOException {
+        var known=journal.byKey(thread,key);
+        if(known!=null) {
+            if(!id.equals(known.request().parent())) throw new Conflict("该请求编号已用于其他操作。");
+            return known.receipt(true);
+        }
+        var parent=journal.byId(thread,id);
+        if(!parent.result().status().equals("INTERRUPTED")) throw new Conflict("只能继续已中断的任务。");
+        String hint=parent.resumeHint(modelName);
+        if(!hint.isEmpty()) throw new Conflict(hint);
+        var request=new Request(key,parent.request().useModel(),id,parent.result().steps().size());
+        return admit(thread,parent.question(),request.useModel(),request,parent);
+    }
+
+    private Receipt admit(String thread,String question,boolean useModel,Request request,Row parent)
+            throws SQLException,IOException {
+        var run=enqueue(thread,question,useModel,request,parent);
+        // Sending the receipt and observing the event stream are independent of execution.
+        run.subscribed=true;
+        dispatch();
+        return new Receipt(run.id,thread,run.mode,request.key(),false,request.parent(),request.reusedSteps());
+    }
+
+    synchronized Batch events(String thread,String id,int after) throws SQLException,IOException {
+        var batch=journal.byId(thread,id).events(after);
+        if(!batch.terminal() && !pending.containsKey(id)) throw new IOException("incomplete run");
+        return batch;
+    }
+
+    synchronized Batch follow(String thread,String id,int after)
+            throws SQLException,IOException,InterruptedException {
+        var batch=events(thread,id,after);
+        long end=System.nanoTime()+TimeUnit.SECONDS.toNanos(8);
+        while(!batch.terminal() && batch.frames().isEmpty()) {
+            long wait=end-System.nanoTime();
+            if(wait<=0) break;
+            TimeUnit.NANOSECONDS.timedWait(this,wait);
+            batch=events(thread,id,after);
+        }
+        return batch;
+    }
+
     synchronized Run start(String thread,String question,boolean useModel) throws SQLException,IOException {
+        return enqueue(thread,question,useModel,null,null);
+    }
+
+    private Run enqueue(String thread,String question,boolean useModel,Request request,Row parent)
+            throws SQLException,IOException {
         if(closing) throw new Busy();
         if(question==null || question.isBlank() || question.length()>2048 || question.contains("\0"))
             throw new IllegalArgumentException("问题长度必须为 1 到 2048 个字符");
@@ -188,7 +263,20 @@ final class AgentWorkspace implements AutoCloseable {
                 .filter(r->r.thread.equals(thread)).count()>=PER_THREAD) throw new Busy();
 
         // Pin the document index at admission. Resolve conversation history only at dispatch.
-        var run=new Run(thread,question.strip(),useModel?modelName:"tools",new AgentLoop(useModel?model:null,tools));
+        var runTools=tools;
+        if(parent!=null) {
+            var docs=parent.snapshot().revision().resolve(knowledge.documents());
+            if(docs==null) throw new Conflict("资料已变更，无法使用原快照。");
+            runTools=AgentTools.standard(new KnowledgeIndex(docs));
+        }
+        var run=new Run(thread,question.strip(),useModel?modelName:"tools",new AgentLoop(useModel?model:null,runTools));
+        run.request=request;
+        run.revision=revision;
+        if(parent!=null) {
+            run.original=parent.snapshot();
+            run.saved=parent.result().withStatus("QUEUED","");
+            run.resumedElapsed=run.saved.elapsedMs();
+        }
         db.setAutoCommit(false);
         try (var q=db.prepareStatement("INSERT INTO agent_runs(id,thread_id,question,mode_name,phase,detail) VALUES(?,?,?,?,'QUEUED',?)")) {
             try(var title=db.prepareStatement("""
@@ -201,8 +289,9 @@ final class AgentWorkspace implements AutoCloseable {
                 title.executeUpdate();
             }
             q.setString(1,run.id); q.setString(2,thread); q.setString(3,run.question); q.setString(4,run.mode);
-            q.setString(5,JSON.writeValueAsString(new Result("QUEUED","",List.of(),0,0,0,0)));
+            q.setString(5,JSON.writeValueAsString(run.saved));
             q.executeUpdate();
+            if(request!=null) journal.bind(run.id,thread,request,run.original);
             db.commit();
         } catch(SQLException | IOException | RuntimeException e) {db.rollback();throw e;}
         finally { db.setAutoCommit(true); }
@@ -221,6 +310,8 @@ final class AgentWorkspace implements AutoCloseable {
             q.setObject(3,run.waitMs());
             q.setString(4,run.id);
             if(q.executeUpdate()!=1)throw new IllegalStateException("stale run");
+            run.saved=result;
+            notifyAll();
         }
     }
 
@@ -255,40 +346,54 @@ final class AgentWorkspace implements AutoCloseable {
 
     private void release(Run run) {
         pending.remove(run.id);
+        notifyAll();
         dispatch();
     }
 
-    private synchronized void checkpoint(Run run,Step step) {
+    private synchronized void checkpoint(Run run,Result snapshot) {
         if(run.terminal) throw new CancellationException();
-        var finished=new ArrayList<>(run.steps);
-        finished.add(step);
         try {
-            save(run,new Result("RUNNING","",finished,0,0,0,run.elapsed()));
-            run.steps=finished;
-            run.events.add(new Event("step",step));
+            save(run,snapshot);
+            if(run.request==null) run.events.add(new Event("step",snapshot.steps().getLast()));
         } catch (IOException | SQLException failure) {
             throw new IllegalStateException(failure);
         }
     }
 
+    private List<Exchange> begin(Run run) throws SQLException,IOException {
+        var prior=run.original==null?prior(run.thread):run.original.history();
+        run.started=System.nanoTime();
+        db.setAutoCommit(false);
+        try {
+            if(run.request!=null && run.original==null)
+                journal.capture(run.id,new Snapshot(run.revision,prior));
+            save(run,run.saved.withStatus("RUNNING",""));
+            db.commit();
+        } catch(SQLException | IOException | RuntimeException e) {
+            db.rollback();
+            throw e;
+        } finally {db.setAutoCommit(true);}
+        if(run.request==null) run.events.add(new Event("running",Map.of("waitMs",run.waitMs())));
+        return prior;
+    }
+
     private void complete(Run run,Result result) throws IOException, SQLException {
         save(run,result);
         run.terminal=true;
-        run.events.add(new Event("finish",result));
+        if(run.request==null) run.events.add(new Event("finish",result));
     }
 
     private void work(Run run) {
         Result result=null;
         try {
             List<Exchange> prior;
+            Result seed;
             synchronized(this) {
                 if(run.terminal) return;
-                prior=prior(run.thread);
-                run.started=System.nanoTime();
-                save(run,new Result("RUNNING","",List.of(),0,0,0,0));
-                run.events.add(new Event("running",Map.of("waitMs",run.waitMs())));
+                prior=begin(run);
+                seed=run.saved;
             }
-            result=run.agent.run(run.question,prior,step->checkpoint(run,step));
+            result=run.agent.continueFrom(run.question,prior,seed,snapshot->checkpoint(run,snapshot));
         } catch(InterruptedException | IOException | SQLException | RuntimeException failure) {
             // Cancellation/shutdown may already have committed a terminal state.
         } finally {
@@ -355,6 +460,7 @@ final class AgentWorkspace implements AutoCloseable {
                 if(run.worker!=null) run.worker.interrupt();
             }
             pending.clear();
+            notifyAll();
         }
     }
 

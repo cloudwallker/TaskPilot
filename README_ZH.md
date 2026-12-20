@@ -1,10 +1,10 @@
 # TaskPilot
 
-支持多会话并行、按轮取消、工具调用和来源追溯的 Java 通用 Agent 运行时。
+支持多会话并行、请求去重、断流续收和只读工具断点续跑的 Java 通用 Agent 运行时。
 
 **从多份资料中找到依据，调用计算器得到结果，继续追问上一步的答案。每轮都可以展开工具参数、执行结果和原文。**
 
-[English](README.md) | 中文 · [快速开始](#快速开始) · [系统架构](#系统架构) · [多会话演示](#多会话调度) · [审批流程](#审批流程)
+[English](README.md) | 中文 · [快速开始](#快速开始) · [系统架构](#系统架构) · [断点继续](#断点继续) · [多会话演示](#多会话调度) · [审批流程](#审批流程)
 
 ![TaskPilot 使用本机模型查找两段资料并计算本月费用](assets/agent.png)
 
@@ -38,6 +38,46 @@ java -jar target/taskpilot.jar --ollama --temporary --port 0
 | [KnowledgeIndex](src/main/java/dev/taskpilot/KnowledgeIndex.java) | 中文按相邻双字切分，英文按词切分，使用 BM25 排序。最多返回三个带文档号和段号的片段。 |
 
 网页通过 SSE 接收接纳、开始执行、步骤完成和结束事件。通用入口每轮最多执行 6 次工具调用，时间预算为 120 秒。引用校验能确认段落存在，重要结论仍需对照原文。
+
+## 断点继续
+
+问题已经送达，浏览器却没收到回执，如何知道是否需要重发？用原请求号查回同一轮。事件流断开时从已读序号继续接收。进程中断后，可以先核对保存的步骤，再决定是否继续执行。
+
+![上方保留中断记录，下方复用资料检索并算出 306 元](assets/recovery.png)
+
+**现场演示。** 在 Windows 上完成 `mvn package` 后运行下方命令。macOS 和 Linux 请将类路径分隔符 `;` 换成 `:`。
+
+```sh
+java -cp "target/taskpilot.jar;target/test-classes" dev.taskpilot.RecoveryDemo --demo
+```
+
+打开终端打印的地址，选择「从这里继续」和「确认继续」。展开右栏，核对复用的检索步骤和新增的计算步骤。回到终端按 Enter 退出。[手机确认界面](assets/recovery-mobile.png)会提示哪些动作可能再次执行。演示使用固定模型和临时数据。需要用本机 Ollama 实测重启时，移除 `--temporary`，重启时使用同一数据目录和模型。
+
+以下接口均在 `/api/agent/` 下，使用 POST 发送 JSON，每次都传 `thread`。请求号由 1 至 80 个英文字母、数字、连字符或下划线组成。
+
+| 接口 | 其他字段 | 行为 |
+| --- | --- | --- |
+| `submit` | `requestId`、`question`、可选布尔值 `model` | 同会话同号只接纳一轮，换参数返回 409。 |
+| `lookup` | `requestId` | 即使已超出最近 40 轮，也能按号查回执。未找到返回 404。 |
+| `events` | `id`、可选的 `after` | 从最后完整接收的序号之后补发 SSE 事件，首次从 0 开始。超前返回 409。 |
+| `resume` | 中断记录的 `id`、新的 `requestId` | 每个父任务只创建一个子任务。同号重试取回原回执，换号竞争返回 409。 |
+
+H2 在同一事务内保存任务和请求号。服务端用排队耗时、已保存步骤和结果重建事件，回放不会调用模型。最多同时开放 16 条订阅，超出返回 429。支持 Web Locks 的浏览器可跨标签协调同一任务的订阅。
+
+续跑保留父记录，沿用原资料范围、当时的对话和已保存计数。缺少兼容快照、模型不一致或预算用尽时拒绝继续。已保存步骤和后续执行共享 6 次工具调用与 120 秒预算。中断前尚未保存的模型调用可能再次发生。该机制只适用于通用助手的只读工具。首次排队还没执行的请求没有执行快照。
+
+### 复现实验
+
+先构建当前版本。浏览器用例需要 Python、Playwright 和 Chromium，进程中断测试只依赖 Python 标准库和构建产物。
+
+```sh
+git worktree add --detach ../taskpilot-original 53aca1f
+mvn -f ../taskpilot-original/pom.xml -DskipTests package
+python checks/recovery_probe.py --baseline ../taskpilot-original
+python checks/recovery_browser.py
+```
+
+固定模型下，对 12 个问题分别丢弃首次响应并重试一次。旧 `run` 接口执行 24 轮、请求模型 48 次、计算 24 次。新接口执行 12 轮、请求模型 24 次、计算 12 次。另一组实验在 `search_docs` 后强制终止 JVM，重启后并发发出 8 次同号续跑请求。只生成一个子任务，复用检索结果，新增一次 `calculate`，得到 306 元和两条引用。统计仅适用于上述注入故障。
 
 ## 多会话调度
 

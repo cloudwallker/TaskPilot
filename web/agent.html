@@ -43,8 +43,9 @@
       </div>
     </section>
     <section class="bottom inner">
+      <div id="outbox" role="status" hidden></div>
       <div id="notice" role="alert" hidden></div>
-      <form id="chat">
+      <form id="chat" autocomplete="off">
         <textarea id="compose" rows="2" maxlength="2048" aria-label="工作请求" placeholder="提问，或描述你想完成的任务…" disabled></textarea>
         <div class="actions">
           <button type="button" id="attach" class="bare" data-icon="attach" aria-label="导入资料" title="导入资料" disabled></button>
@@ -67,7 +68,7 @@
 </div>
 <dialog id="docDialog" aria-labelledby="docHeading">
   <div class="dialog-heading"><h2 id="docHeading">添加资料</h2><button class="bare" data-close="docDialog" data-icon="close" aria-label="关闭"></button></div>
-  <form id="docForm">
+  <form id="docForm" autocomplete="off">
     <label class="drop" data-icon="paper"><input type="file" id="import" accept=".txt,.csv,.md,text/plain,text/csv,text/markdown">选择 TXT、Markdown 或 CSV 文件</label>
     <label>标题<input id="docTitle" type="text" required maxlength="90" placeholder="例如，项目周报"></label>
     <label>内容<textarea id="docBody" required rows="9" maxlength="32000" placeholder="粘贴文字，或导入 UTF-8 文件。表格首行为列名。"></textarea></label>
@@ -79,6 +80,16 @@
   <div class="dialog-heading"><h2 id="sourceHeading">来源</h2><button class="bare" data-close="sourceDialog" data-icon="close" aria-label="关闭"></button></div>
   <pre id="sourceBody"></pre>
   <button class="primary" id="askSource">基于此资料提问</button>
+</dialog>
+<dialog id="resumeDialog" aria-labelledby="resumeHeading" aria-describedby="resumeNote">
+  <div class="dialog-heading"><h2 id="resumeHeading">继续这轮任务？</h2><button class="bare" data-close="resumeDialog" data-icon="close" aria-label="关闭"></button></div>
+  <p id="resumeQuestion"></p>
+  <div id="resumeSteps"></div>
+  <p id="resumeNote">新一轮沿用当时的资料和对话，保留原记录。只读工具从已保存的进度继续，中断时未完成的模型请求可能需要重新执行。</p>
+  <div class="dialog-actions">
+    <button data-close="resumeDialog" autofocus>暂不继续</button>
+    <button class="primary" id="confirmResume" data-icon="resume">确认继续</button>
+  </div>
 </dialog>
 <noscript>请启用 JavaScript 打开工作台。</noscript>
 </body>

@@ -1,12 +1,12 @@
 # TaskPilot
 
-A Java agent runtime for concurrent conversations, multi-step tasks and verifiable tool use.
+A Java agent runtime with concurrent conversations, idempotent submission and recovery from saved tool results.
 
-Java 通用 Agent 运行时，支持多会话并行、按轮取消和可追溯的工具调用。
+Java 通用 Agent 运行时，支持多会话并行、请求去重、断流续收和只读工具断点续跑。
 
 **Ask a question that spans documents, inspect the calculation, then ask a follow-up. TaskPilot keeps the supporting passages and tool results together.**
 
-English | [中文](README_ZH.md) · [Quick start](#quick-start) · [Architecture](#architecture) · [Conversation demo](#concurrent-conversations) · [Approval workflow](#approval-workflow)
+English | [中文](README_ZH.md) · [Quick start](#quick-start) · [Architecture](#architecture) · [Run recovery](#run-recovery) · [Conversation demo](#concurrent-conversations) · [Approval workflow](#approval-workflow)
 
 ![A local model retrieves two passages and calculates a monthly charge in TaskPilot](assets/agent.png)
 
@@ -40,6 +40,46 @@ CSV statistics count records, so a quoted note spanning several lines contribute
 | [KnowledgeIndex](src/main/java/dev/taskpilot/KnowledgeIndex.java) | BM25 over Chinese character pairs and Latin terms. Returns up to three passages with stable document and paragraph IDs. |
 
 The browser consumes server-sent events for admission, dispatch, completed steps and finish. Each general run has a six-tool limit and a 120-second budget. A valid citation establishes that a passage exists. Check important conclusions against the original text.
+
+## Run recovery
+
+What if the server accepts a question but the browser loses its reply? Reuse the same request key to find that run. A broken stream only needs a cursor. When the process itself dies, the user can inspect saved steps and choose whether to continue.
+
+![An interrupted lookup and a continuation that reuses the source passages and calculates 306](assets/recovery.png)
+
+**Try it locally.** After `mvn package`, run this fixture on Windows. On macOS or Linux, replace the classpath separator `;` with `:`.
+
+```sh
+java -cp "target/taskpilot.jar;target/test-classes" dev.taskpilot.RecoveryDemo --demo
+```
+
+Open the printed address. Select **从这里继续** and **确认继续**. Inspect the reused search and the new calculation. Press Enter to close the temporary fixture. [Mobile confirmation](assets/recovery-mobile.png) shows what can run again. The demo uses a deterministic model. For actual restart tests with Ollama, omit `--temporary` and reopen the same data directory with the same model.
+
+All four routes accept JSON via POST under `/api/agent/`. Include `thread` in each request. A request key contains 1–80 ASCII letters, digits, hyphens or underscores.
+
+| Route | Additional fields | Contract |
+| --- | --- | --- |
+| `submit` | `requestId`, `question`, optional boolean `model` | One run per thread and key. A changed request conflicts with HTTP 409. |
+| `lookup` | `requestId` | Retrieve a receipt even beyond the 40 most recent turns. Unknown keys return 404. |
+| `events` | `id`, optional `after` | Replay SSE frames after the last complete sequence number, starting at zero. A future cursor returns 409. |
+| `resume` | Interrupted run `id`, fresh `requestId` | Create one child. Retry with the same key to recover its receipt. A different key for the same parent returns 409. |
+
+H2 stores the receipt alongside the run. Replay derives events from the saved wait time, tool steps and result. It never calls a model. At most 16 streams can observe runs concurrently. Supporting browsers share the stream across tabs with Web Locks. When the server is full, retry after HTTP 429.
+
+A continuation preserves its parent and inherits the original document prefix, conversation context and saved counters. Missing or incompatible snapshots, a changed model or exhausted limits block continuation. Six tools and 120 seconds apply across the saved prefix and new work. A model call interrupted before its checkpoint may run again. This path only covers read-only tools. A fresh queued request has no dispatch snapshot yet.
+
+### Reproduce the failure
+
+Build the current checkout first. The browser tests need Python, Playwright and Chromium. The probe uses the Python standard library.
+
+```sh
+git worktree add --detach ../taskpilot-original 53aca1f
+mvn -f ../taskpilot-original/pom.xml -DskipTests package
+python checks/recovery_probe.py --baseline ../taskpilot-original
+python checks/recovery_browser.py
+```
+
+With a fixed model, drop the first reply for each of 12 questions and retry once. The legacy `run` endpoint produced 24 runs, 48 model calls and 24 calculations. The keyed endpoint produced 12 runs, 24 calls and 12 calculations. In a separate test, the probe kills the JVM after `search_docs`, restarts it and races eight continuation requests. One child reuses the search and calls only `calculate`, producing 306 with two citations. These counts describe the injected failures.
 
 ## Concurrent conversations
 
