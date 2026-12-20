@@ -18,6 +18,18 @@ public final class AgentLoopTest {
     static AgentTools csv(String text) {
         return AgentTools.standard(new KnowledgeIndex(List.of(new Document("D4","usage.csv",text))));
     }
+    static void csvDistribution() {
+        var hours=csv("hours\n12\n19\n5").execute("table_stats","D4|hours");
+        check(hours.text().contains("中位数 12，P90 19，不同数值 3 个"));
+        var repeated=csv("n\n-1.0\n-1\n2.50\n2.5").execute("table_stats","D4|n");
+        check(repeated.text().contains("中位数 0.75，P90 2.5，不同数值 2 个"));
+        var tail=csv("n\n900\n1\n3\n5\n7\n9\n2\n4\n6\n8").execute("table_stats","D4|n");
+        check(tail.text().contains("中位数 5.5，P90 9，不同数值 10 个"));
+        var precise=csv("n\n0\n0.000000000001").execute("table_stats","D4|n");
+        check(precise.text().contains("中位数 0.0000000000005"));
+        check(csv("n\n-8").execute("table_stats","D4|n").text()
+                .contains("中位数 -8，P90 -8，不同数值 1 个"));
+    }
     static void csvRecords() {
         var tools=csv("\ufeff\"hours\",note\r\n12.5,\"first, \"\"quoted\"\"\r\n\r\nlast\"\r\n\r\n-2.5,other");
         var result=tools.execute("table_stats","D4|hours");
@@ -91,6 +103,7 @@ public final class AgentLoopTest {
         check(tools.execute("table_stats","D3|amount").text().contains("102.6"));
         reject(() -> tools.execute("table_stats","D3|missing"));
         csvRecords();
+        csvDistribution();
         var fakeSource = new AgentLoop(f -> new Decision("answer","数据 [D66.5]",1,1), tools);
         check(!fakeSource.run("数据",List.of(),s -> {}).status().equals("DONE"));
         var follow = new AgentLoop(f -> new Decision("answer","继续沿用 [D1.1]",2,2), tools);

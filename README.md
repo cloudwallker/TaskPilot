@@ -52,3 +52,5 @@ This is a single-user, loopback application with one active general run. Convers
 For an offline build, `python build.py` uses JDK 21 and 13 pinned runtime libraries from the local Maven cache. It produces `standalone/app/taskpilot.jar` and its adjacent `lib` directory. The optional checks in [checks](checks/agent_test.py) cover synthetic workloads.
 
 TaskPilot grew out of studying the business-agent interface in JobClaw (求职派). This repository contains a standalone implementation of the runtime, tool registry, retrieval, UI and approval ledger. It excludes JobClaw source and course materials.
+
+In direct tool mode, `D3|hours` reports a median of 12 hours and a P90 of 19 across three distinct values in the sample. The median averages the middle pair for even record counts. P90 uses the nearest rank (round 90% of the count up). Numerically equal values such as `1` and `1.00` count once toward the distinct total and keep their full weight in the distribution.

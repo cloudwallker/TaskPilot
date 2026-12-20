@@ -52,3 +52,5 @@ java -jar target/taskpilot.jar --ollama --temporary --port 0
 离线构建可使用 `python build.py`。脚本使用 JDK 21 和本地 Maven 缓存中锁定版本的 13 个运行依赖，生成 `standalone/app/taskpilot.jar` 与同目录的 `lib`。[配套脚本](checks/agent_test.py)使用合成任务。
 
 TaskPilot 起于对 JobClaw（求职派）业务 Agent 接口的学习。本仓库包含独立实现的运行时、工具注册表、资料检索、前端和审批账本。仓库不包含 JobClaw 源码及课程资料。
+
+在工具模式输入 `D3|hours`，内置样例会显示中位数 12 小时、P90 为 19 小时，共 3 个不同数值。记录数为偶数时，中位数取中间两项的精确平均值。P90 按升序取第 ⌈记录数 × 90%⌉ 项。`1` 和 `1.00` 在去重计数中算同一个值，计算分布时仍各占一条记录。

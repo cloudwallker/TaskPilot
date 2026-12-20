@@ -70,7 +70,7 @@ public final class AgentTools {
                     return Value.plain(now.toString());
                 } catch(DateTimeException e) { throw new IllegalArgumentException("时区无效"); }
             }))
-            .with(new Tool("table_stats","对 CSV 数值列统计总和、平均值和极值。输入 资料编号|列名。",s -> stats(index,s)));
+            .with(new Tool("table_stats","统计 CSV 数值列的总和、平均值、极值、中位数、P90 和不同数值个数。输入 资料编号|列名。",s -> stats(index,s)));
     }
 
     private static Value stats(KnowledgeIndex index,String input) {
@@ -84,21 +84,32 @@ public final class AgentTools {
         if(col<0 || header.lastIndexOf(parts[1].strip())!=col)
             throw new IllegalArgumentException("找不到唯一的指定列");
         BigDecimal sum=BigDecimal.ZERO,min=null,max=null;
+        var amounts=new ArrayList<BigDecimal>(records.size()-1);
         for(int n=1;n<records.size();n++) {
             var record=records.get(n);
             var fields=record.fields();
             if(fields.size()!=header.size() || !fields.get(col).matches("[+-]?[0-9]{1,24}(?:\\.[0-9]{1,12})?"))
                 throw new IllegalArgumentException("第 "+record.line()+" 行的列数或数值无效");
             var amount=new BigDecimal(fields.get(col));
+            amounts.add(amount);
             sum=sum.add(amount);
             min=min==null ? amount : min.min(amount);
             max=max==null ? amount : max.max(amount);
         }
-        int count=records.size()-1;
+        int count=amounts.size();
+        amounts.sort(BigDecimal::compareTo);
+        BigDecimal median=amounts.get((count-1)/2).add(amounts.get(count/2)).divide(BigDecimal.TWO);
+        // Nearest rank: ceil(0.9 * count), converted to a zero-based index.
+        BigDecimal p90=amounts.get(count-count/10-1);
+        int distinct=1;
+        for(int i=1;i<count;i++)
+            if(amounts.get(i).compareTo(amounts.get(i-1))!=0) distinct++;
         String average=sum.divide(BigDecimal.valueOf(count),8,RoundingMode.HALF_EVEN).stripTrailingZeros().toPlainString();
         var source=index.read(doc.id());
         return new Value("["+source.ref()+"] "+doc.title()+" · "+header.get(col)+" 共 "+count+" 行，合计 "+sum.toPlainString()
-                +"，平均 "+average+"，最小 "+min.toPlainString()+"，最大 "+max.toPlainString(),List.of(source));
+                +"，平均 "+average+"，最小 "+min.toPlainString()+"，最大 "+max.toPlainString()
+                +"，中位数 "+median.stripTrailingZeros().toPlainString()
+                +"，P90 "+p90.stripTrailingZeros().toPlainString()+"，不同数值 "+distinct+" 个",List.of(source));
     }
 
     private record CsvRecord(int line,List<String> fields) {}
