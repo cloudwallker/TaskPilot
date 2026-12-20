@@ -1,10 +1,12 @@
 # TaskPilot
 
-A Java agent runtime for multi-step tasks and verifiable tool use.
+A Java agent runtime for concurrent conversations, multi-step tasks and verifiable tool use.
+
+Java 通用 Agent 运行时，支持多会话并行、按轮取消和可追溯的工具调用。
 
 **Ask a question that spans documents, inspect the calculation, then ask a follow-up. TaskPilot keeps the supporting passages and tool results together.**
 
-English | [中文](README_ZH.md) · [Quick start](#quick-start) · [Architecture](#architecture) · [Approval workflow](#approval-workflow)
+English | [中文](README_ZH.md) · [Quick start](#quick-start) · [Architecture](#architecture) · [Conversation demo](#concurrent-conversations) · [Approval workflow](#approval-workflow)
 
 ![A local model retrieves two passages and calculates a monthly charge in TaskPilot](assets/agent.png)
 
@@ -37,7 +39,65 @@ CSV statistics count records, so a quoted note spanning several lines contribute
 | [AgentTools](src/main/java/dev/taskpilot/AgentTools.java) | Six read-only tools for search, passage lookup, listing, decimal arithmetic, time zones and CSV statistics. |
 | [KnowledgeIndex](src/main/java/dev/taskpilot/KnowledgeIndex.java) | BM25 over Chinese character pairs and Latin terms. Returns up to three passages with stable document and paragraph IDs. |
 
-The browser consumes server-sent events for start, completed steps and finish. Each general run has a six-tool limit and a 120-second budget. A valid citation establishes that a passage exists. Check important conclusions against the original text.
+The browser consumes server-sent events for admission, dispatch, completed steps and finish. Each general run has a six-tool limit and a 120-second budget. A valid citation establishes that a passage exists. Check important conclusions against the original text.
+
+## Concurrent conversations
+
+![Two active conversations and one queued follow-up, using a test model](assets/conversations.png)
+
+The first conversation is waiting for `10+1` and has queued `20+2`. Meanwhile the second can process `30+3`. Drafts stay in their own conversation. Each pending turn has its own stop button.
+
+### 90-second demo
+
+After `mvn package`, run the test fixture from the repository root. It opens a temporary local server and holds its simulated model at a barrier for up to two minutes. Only this fixture uses a controlled delay. The application jar does not include the fixture.
+
+```powershell
+java -cp "target/taskpilot.jar;target/test-classes" dev.taskpilot.ConversationTest --demo
+```
+
+On Linux or macOS, replace the classpath separator `;` with `:`.
+
+1. Open the printed URL. Send `10+1` and then `20+2`. The second turn waits.
+2. Choose **新对话** and send `30+3`. Both execution slots are now occupied.
+3. Return to the first conversation. Choose **取消排队** on the second turn, then **停止** on the first. Select the other conversation and reload.
+4. Press Enter in the terminal. Only the second conversation receives `33`. Press Enter again to stop.
+
+### Scheduling and recovery
+
+- One workspace admits four unfinished turns, at most two per conversation. Two workers can run concurrently. The oldest eligible head goes first. Full queues return HTTP 429 before writing history.
+- Each turn uses the document snapshot from admission. At dispatch it reads the last four committed successes from its own conversation. The 120-second execution budget excludes time waiting for a worker.
+- `GET /api/agent/state` returns `limits` and `activeRuns`. Every event from `POST /api/agent/run` carries `thread` and `id`. A normal stream sends `start`, `running` with `waitMs`, zero to six `step` events and `finish`. A queued cancellation can go straight from `start` to `finish`.
+- `POST /api/agent/cancel` requires both identifiers. Cancellation and completion compete for one terminal transition. A cancelled worker retains its slot until it exits. Late steps cannot overwrite a terminal record.
+- Disconnecting the reader leaves the accepted turn running. Reloading reads checkpoints from H2. On restart, queued and running turns become `INTERRUPTED` without automatic retries. This is a single-process scheduler. A local model server may still serialize computation.
+
+### Repeat the comparison
+
+```sh
+git worktree add --detach ../taskpilot-before 5575262
+mvn -f ../taskpilot-before/pom.xml -DskipTests package
+python checks/compare_conversations.py --baseline ../taskpilot-before/target/taskpilot.jar
+python checks/conversation_browser.py
+```
+
+Use JDK 21 on PATH. The optional browser check needs Python Playwright and Chromium. The [probe](checks/ConversationProbe.java) submits 20 bursts of six turns across four conversations, holding initial model calls behind a barrier. It deliberately cancels the first turn in ten bursts. Per-offer CSVs go to `checks/evidence`.
+
+| Local sample | Accepted | Rejected | Completed | Cancelled | Peak model calls in flight | Wait P95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Single slot (5575262) | 20 | 100 | 10 | 10 | 1 | 0.208 ms |
+| Bounded scheduler | 80 | 40 | 70 | 10 | 2 | 6.864 ms |
+
+Neither sample observed a misrouted event or unintended cancellation. Wait is measured from admission until the first simulated model call, including scheduling and history reads. Rejected turns have no wait sample. The new scheduler admits work the old implementation immediately refused, so their latency populations differ. These are local H2 and fixture measurements, independent of Ollama performance.
+
+### Replay exact interleavings
+
+The following JDK 21 commands run after `mvn package`. Pick an unused filename for each generation. For Unix shells, replace the classpath separator with `:`.
+
+```powershell
+java -cp "target/taskpilot.jar;target/test-classes" dev.taskpilot.ScheduleReplay --seed 20261220 --steps 240 --out target/turns.trace
+java -cp "target/taskpilot.jar;target/test-classes" dev.taskpilot.ScheduleReplay --replay target/turns.trace
+```
+
+[ScheduleReplay](src/test/java/dev/taskpilot/ScheduleReplay.java) holds concurrent model calls behind individual gates. Four logical conversations use `submit A`, `disconnect C`, `cancel A 1` (zero-based queue position), `finish B` or `restart`. A fixed prefix exercises queue order, a dropped event reader and database reopen. Seeded events follow, then any remaining workers drain. The script includes those drain events. Replay checks the earliest eligible conversation, context, active slots, stream identities and durable history after each transition. On failure, stderr shows the prefix through the failing event. These gates reproduce event order, not OS thread timing.
 
 ## Approval workflow
 
@@ -47,7 +107,7 @@ Open **工单审批** to try a separate Spring AI tool path. Send `给 IT 建一
 
 ## Scope and source
 
-This is a single-user, loopback application with one active general run. Conversations share an in-process knowledge index. Import only material suited to that boundary. Temporary mode discards the database on exit. Persistent mode uses `%LOCALAPPDATA%/TaskPilot` on Windows or `~/.taskpilot` elsewhere.
+This loopback application is designed for one local user. Conversations share an in-process knowledge index. Import only material suited to that boundary. Temporary mode discards the database on exit. Persistent mode uses `%LOCALAPPDATA%/TaskPilot` on Windows or `~/.taskpilot` elsewhere.
 
 For an offline build, `python build.py` uses JDK 21 and 13 pinned runtime libraries from the local Maven cache. It produces `standalone/app/taskpilot.jar` and its adjacent `lib` directory. The optional checks in [checks](checks/agent_test.py) cover synthetic workloads.
 

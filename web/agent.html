@@ -16,6 +16,7 @@
     <button id="newChat" class="primary" data-icon="plus" disabled>新对话</button>
     <section class="sessions">
       <h2>最近对话 <span id="threadCount" class="count"></span></h2>
+      <p id="load" hidden></p>
       <nav id="threads" aria-label="最近对话"></nav>
     </section>
     <section class="documents">
@@ -50,7 +51,6 @@
           <select id="mode" aria-label="工作模式" disabled><option value="tools">本地工具</option></select>
           <span id="counter">0 / 2048</span>
           <button id="go" type="submit" class="primary" data-icon="send" aria-label="发送" disabled></button>
-          <button id="stop" type="button" data-icon="stop" hidden>停止</button>
         </div>
       </form>
       <small id="bottomHint">Enter 发送 · Shift + Enter 换行</small>

@@ -27,7 +27,8 @@ const toolInfo = {
   current_time: ['时区时间','time','时间 Asia/Shanghai'],
   table_stats: ['表格统计','table','D3|hours']
 };
-let state = null, thread = '', historyRows = [], busy = false, activeId = '', selected = '';
+let state = null, thread = '', historyRows = [], creating = false, selected = '';
+const streams=new Map(), sending=new Set(), stopping=new Set();
 const drafts = new Map();
 const element = (tag, className, text) => {
   const n = document.createElement(tag);
@@ -75,20 +76,21 @@ document.querySelectorAll('[data-close]').forEach(n=>n.onclick=()=>$(n.dataset.c
 document.addEventListener('keydown',e=>{ if(e.key==='Escape' && !document.querySelector('dialog[open]')) closeSide(); });
 window.addEventListener('resize',closeSide);
 function modelOn() {return $('mode').value==='model';}
+function pending(row) {
+  return ['QUEUED','RUNNING'].includes(row.result.status);
+}
 function controls() {
-  const offline=!state;
-  ['newChat','addDoc','attach','mode','compose','refresh'].forEach(id=>{
-    $(id).disabled=busy || (offline && id!=='refresh');
-  });
-  $('go').hidden=busy;
-  $('stop').hidden=!busy;
-  $('stop').disabled=!activeId;
-  $('go').disabled=offline || busy || !$('compose').value.trim();
+  const offline=!state || !thread;
+  ['newChat','addDoc','attach','mode','compose'].forEach(id=>$(id).disabled=offline);
+  $('newChat').disabled=offline || creating;
+  const count=historyRows.filter(pending).length;
+  const full=state && count>=state.limits.perThread;
+  $('go').disabled=offline || full || sending.has(thread) || !$('compose').value.trim();
   $('counter').textContent=$('compose').value.length+' / 2048';
-  document.querySelectorAll('#threads button,.suggestion,#tools button').forEach(b=>b.disabled=busy);
+  $('bottomHint').textContent=full?'本对话已满，可切换到其他对话继续':
+    count?'新请求会排在本对话的上一轮之后':modelOn()?'模型运行在本机 · 请核对重要信息':'工具模式 · 可直接输入算式或检索词';
 }
 function fill(value) {
-  if(busy) return;
   closeSide();
   $('compose').value=value;
   $('compose').dispatchEvent(new Event('input'));
@@ -131,18 +133,31 @@ function suggestions() {
     b.title='填入示例请求';
     $('suggestions').append(b);
   }
-  $('bottomHint').textContent=smart?'模型运行在本机 · 请核对重要信息':'工具模式 · 可直接输入算式或检索词';
+  controls();
 }
 function renderNav() {
   $('connection').textContent=state.persistent?'本机已连接 · 自动保存':'临时会话 · 退出后清空';
   $('connection').className='';
   $('threadCount').textContent=state.threads.length;
   $('docCount').textContent=state.documents.length;
+  const active=new Map(state.activeRuns.map(r=>[r.id,r]));
+  for(const row of streams.values()) {
+    if(pending(row)) active.set(row.id,{thread:row.thread,status:row.result.status});
+    else active.delete(row.id);
+  }
+  const running=[...active.values()].filter(r=>r.status!=='QUEUED').length;
+  $('load').hidden=!active.size;
+  $('load').textContent='执行槽位 '+running+' / '+state.limits.parallelism+'  ·  排队 '+(active.size-running);
   $('threads').replaceChildren(...state.threads.map(t=>{
     const b=button('item'+(thread===t.id?' active':''),'',()=>switchTo(t.id).catch(showError));
     b.title=t.title;
     b.setAttribute('aria-current',String(thread===t.id));
     b.append(icon('chat'),element('span','',t.title));
+    const runs=[...active.values()].filter(r=>r.thread===t.id);
+    if(runs.length) {
+      const label=runs.some(r=>r.status==='RUNNING')?'运行中':runs[0].status==='STOPPING'?'停止中':'排队中';
+      b.append(element('small','run-count',label+(runs.length>1?' +1':'')));
+    }
     return b;
   }));
   $('documents').replaceChildren(...state.documents.map(d=>{
@@ -166,7 +181,7 @@ function renderNav() {
   }));
   $('limits').textContent='每轮最多 '+state.maxSteps+' 次工具调用。资料在本机对话间共享，只读工具不会写入工单。';
 }
-function trace(result) {
+function trace(result,waitMs) {
   const panel=$('trace');
   panel.replaceChildren();
   if(!result) {
@@ -174,13 +189,18 @@ function trace(result) {
       element('p','','运行后可查看工具参数、执行结果、模型调用次数和用时。'));
     return;
   }
-  const stateLabels={DONE:'已完成',RUNNING:'运行中',CANCELLED:'已停止',INTERRUPTED:'已中断',
+  const stateLabels={DONE:'已完成',QUEUED:'排队中',RUNNING:'运行中',CANCELLED:'已停止',INTERRUPTED:'已中断',
     MODEL_UNAVAILABLE:'模型不可用',REPEATED:'重复调用',LIMIT:'达到步数上限',UNGROUNDED:'来源待核对',TIMEOUT:'执行超时',ERROR:'运行异常'};
-  const ok=['DONE','RUNNING'].includes(result.status);
+  const ok=['DONE','RUNNING','QUEUED'].includes(result.status);
   panel.append(element('span','status'+(ok?'':' warn'),stateLabels[result.status]||'未完成'));
+  if(result.status==='QUEUED') {
+    panel.append(element('p','queue-note','同一对话按提交顺序执行。等待时可以切换对话，查看其他结果。'));
+    return;
+  }
+  if(waitMs!=null) panel.append(element('p','queue-note','开始前等待 '+waitMs+' ms'));
   const metrics=element('dl');
   const count=result.steps.length;
-  for (const [name,value] of [['工具调用',count+' 次'],['总用时',result.elapsedMs==null?'…':(result.elapsedMs/1000).toFixed(2)+' s'],
+  for (const [name,value] of [['工具调用',count+' 次'],['执行用时',result.elapsedMs==null?'…':(result.elapsedMs/1000).toFixed(2)+' s'],
     ['模型请求',result.modelCalls==null?'…':result.modelCalls+' 次'],['输入 / 输出词元',result.inputTokens==null?'…':result.inputTokens+' / '+result.outputTokens]]) {
     const pair=element('div'); pair.append(element('dt','',name),element('dd','',value)); metrics.append(pair);
   }
@@ -194,7 +214,9 @@ function trace(result) {
     panel.append(row);
   });
 }
-function renderConversation() {
+function renderConversation(preserveScroll=false) {
+  const feed=$('feed'), top=feed.scrollTop;
+  const follow=!preserveScroll || feed.scrollHeight-feed.clientHeight-top<24;
   $('messages').replaceChildren();
   $('welcome').hidden=historyRows.length>0;
   for(const row of historyRows) {
@@ -203,9 +225,16 @@ function renderConversation() {
     const author=element('div','author');
     author.append(glyph('logo','mark'),document.createTextNode('TaskPilot'),element('small','',row.mode==='tools'?'本地工具':row.mode));
     turn.append(element('div','question',row.question),author);
-    if(r.status==='RUNNING') {
+    if(pending(row)) {
       const last=r.steps.at(-1);
-      turn.append(element('p','pending',last?'已完成 '+last.tool+'，正在继续…':'正在处理请求…'));
+      const queued=r.status==='QUEUED';
+      const status=element('div','pending',queued?'等待执行…':last?'已完成 '+last.tool+'，正在继续…':'正在处理请求…');
+      const current=thread;
+      const stop=button('cancel-run',queued?'取消排队':'停止',()=>cancelRun(current,row.id));
+      if(!$('stop'))stop.id='stop';
+      stop.disabled=stopping.has(row.id);
+      status.append(stop);
+      turn.append(status);
     } else {
       turn.append(element('div','answer',r.answer));
       const links=element('div','sources');
@@ -216,7 +245,7 @@ function renderConversation() {
       if(refs.size) turn.append(links);
       const meta=element('div','turn-meta');
       meta.append(button('',r.steps.length+' 次工具调用 · 查看详情',()=>{
-        trace(r);
+        trace(r,row.waitMs);
         if(matchMedia('(max-width:1040px)').matches) openSide('inspector');
         document.querySelector('.trace-scroll').scrollTop=0;
       }));
@@ -231,45 +260,102 @@ function renderConversation() {
     }
     $('messages').append(turn);
   }
-  trace(historyRows.at(-1)?.result);
-  $('feed').scrollTop=$('feed').scrollHeight;
+  const latest=historyRows.at(-1);
+  trace(latest?.result,latest?.waitMs);
+  feed.scrollTop=follow?feed.scrollHeight:top;
 }
-let switchId=0;
+let switchId=0, syncId=0, poll;
+function mergeRows(rows,id) {
+  const result=rows.map(row=>streams.get(row.id)||row);
+  for(const live of streams.values()) {
+    if(live.thread===id && !result.includes(live)) result.push(live);
+  }
+  return result;
+}
 async function switchTo(next) {
-  if(busy) return;
   const version=++switchId;
   const rows=await api('history',{thread:next});
-  if(version!==switchId || busy) return;
+  if(version!==switchId) return;
   if(thread) drafts.set(thread,$('compose').value);
-  thread=next; historyRows=rows;
+  thread=next;
+  historyRows=mergeRows(rows,thread);
   sessionStorage.setItem('taskpilot.thread',thread);
   closeSide(); notice(); renderNav();renderConversation();
   fill(drafts.get(thread)||'');
   if(!matchMedia('(min-width:761px)').matches) $('compose').blur();
+  schedulePoll();
 }
+// After a reload an in-flight run has no local SSE reader. Poll only while such a run exists.
+function schedulePoll() {
+  clearTimeout(poll);
+  if(state.activeRuns.some(r=>!streams.has(r.id)) ||
+      historyRows.some(row=>pending(row) && !streams.has(row.id))) {
+    poll=setTimeout(()=>syncState(true).catch(showError),1200);
+  }
+}
+async function syncState(includeHistory=false) {
+  const version=++syncId, current=thread, view=switchId;
+  const snapshot=await api('state');
+  const rows=includeHistory && current?await api('history',{thread:current}):null;
+  if(version!==syncId) return;
+  const navChanged=JSON.stringify(state)!==JSON.stringify(snapshot);
+  state=snapshot;
+  if(rows && current===thread && view===switchId) {
+    const next=mergeRows(rows,current);
+    // Committed turns are immutable. Do not reset the selected trace, scroll
+    // position or copy controls when a focus notification changes nothing.
+    const changed=next.length!==historyRows.length || next.some((row,i)=>{
+      const old=historyRows[i];
+      return row.id!==old.id || row.result.status!==old.result.status ||
+        row.result.steps.length!==old.result.steps.length || row.waitMs!==old.waitMs;
+    });
+    historyRows=next;
+    if(changed) renderConversation(true);
+  }
+  if(navChanged) renderNav();
+  controls(); schedulePoll();
+}
+// Notify peers without sharing prompts. Only user-driven changes announce
+// updates, so a state read can never trigger another window's refresh.
+const peers=typeof BroadcastChannel==='function'?new BroadcastChannel('taskpilot.conversations'):null;
+let wakeTimer;
+function wake() {
+  if(!thread || document.hidden || wakeTimer) return;
+  wakeTimer=setTimeout(()=>{
+    wakeTimer=null;
+    syncState(true).catch(showError);
+  },50);
+}
+peers?.addEventListener('message',wake);
+window.addEventListener('focus',wake);
+document.addEventListener('visibilitychange',wake);
 async function refresh(next) {
   const oldMode=state?$('mode').value:null;
-  state=await api('state');
+  const view=switchId;
+  await syncState();
+  if(view!==switchId || !state) return;
   $('mode').replaceChildren(new Option('本地工具','tools'));
   if(state.model) $('mode').append(new Option(state.model,'model'));
   $('mode').value=state.model && oldMode!=='tools'?'model':'tools';
   suggestions();
   const previous=next || thread || sessionStorage.getItem('taskpilot.thread');
   await switchTo(state.threads.some(t=>t.id===previous)?previous:state.threads[0].id);
-  controls();
 }
 $('refresh').onclick=()=>refresh().catch(showError);
 $('newChat').onclick=async()=>{
-  if(busy) return;
+  if(creating) return;
   try {
-    if(!historyRows.length && !state.active?.id){fill('');return;}
-    $('newChat').disabled=true;
-    await refresh((await api('new',{})).id);
-  } catch(e){showError(e);} finally{controls();}
+    if(!historyRows.length && !sending.has(thread)){closeSide(); $('compose').focus(); return;}
+    creating=true;
+    controls();
+    const created=(await api('new',{})).id;
+    peers?.postMessage('changed');
+    await switchTo(created);
+    await syncState();
+  } catch(e){showError(e);} finally{creating=false;controls();}
 };
 $('mode').onchange=suggestions;
 function newDoc(title='',text='') {
-  if(busy) return;
   closeSide(); $('docForm').reset();
   $('docTitle').value=title.replace(/\s+/g,' ').slice(0,90);
   $('docBody').value=text;
@@ -294,7 +380,8 @@ $('docForm').onsubmit=async e=>{
   $('saveDoc').disabled=true;
   try {
     const d=await api('add',{title:$('docTitle').value,text:$('docBody').value});
-    state=await api('state'); renderNav(); controls();
+    peers?.postMessage('changed');
+    await syncState();
     $('docDialog').close();
     $('documents').scrollTop=$('documents').scrollHeight;
     $('compose').placeholder='已加入 '+d.id+' · '+d.title+'，请提问…';
@@ -315,54 +402,97 @@ $('askSource').onclick=()=>{
   const doc=state.documents.find(d=>d.id===selected.split('.')[0]);
   fill(modelOn()?'请根据 '+selected+' 的资料，':doc?.title || selected);
 };
+async function cancelRun(current,id) {
+  if(stopping.has(id))return;
+  stopping.add(id);
+  if(current===thread) renderConversation();
+  try {
+    await api('cancel',{thread:current,id});
+    peers?.postMessage('changed');
+    await syncState(true);
+  } catch(error) {
+    if(current===thread) showError(error);
+  } finally {
+    stopping.delete(id);
+    if(current===thread) renderConversation();
+  }
+}
 async function consume(r,row) {
   const reader=r.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer='', done=false;
-  for(;;) {
-    const chunk=await reader.read();
-    if(chunk.done)break;
-    buffer+=chunk.value;
-    let n;
-    while((n=buffer.indexOf('\n\n'))>=0) {
-      const line=buffer.slice(0,n).split('\n').find(s=>s.startsWith('data: '));
-      buffer=buffer.slice(n+2);
-      if(!line)continue;
-      const {event,value}=JSON.parse(line.slice(6));
-      if(event==='start'){row.id=activeId=value.id;controls();}
-      if(event==='step')row.result.steps.push(value);
-      if(event==='finish'){row.result=value;done=true;}
-      renderConversation();
+  try {
+    for(;;) {
+      const chunk=await reader.read();
+      if(chunk.done)break;
+      buffer+=chunk.value;
+      let n;
+      while((n=buffer.indexOf('\n\n'))>=0) {
+        const line=buffer.slice(0,n).split('\n').find(s=>s.startsWith('data: '));
+        buffer=buffer.slice(n+2);
+        if(!line)continue;
+        const packet=JSON.parse(line.slice(6));
+        const {event,value,id}=packet;
+        if(packet.thread!==row.thread || !id || done ||
+            (row.id ? id!==row.id || event==='start' :
+              event!=='start' || value.id!==id || value.thread!==row.thread)) {
+          throw new Error('收到不匹配的任务事件，已停止显示。');
+        }
+        if(event==='start') {
+          row.id=id;
+          sending.delete(row.thread);
+          streams.set(id,row);
+          peers?.postMessage('changed');
+          const t=state.threads.find(t=>t.id===row.thread);
+          if(t && !t.count) {t.title=row.question;t.count=1;}
+        } else if(event==='running') {
+          row.result.status='RUNNING';
+          row.waitMs=value.waitMs;
+        } else if(event==='step') {
+          row.result.steps.push(value);
+        } else if(event==='finish') {
+          row.result=value;
+          done=true;
+        }
+        if(thread===row.thread) {
+          historyRows=mergeRows(historyRows,thread);
+          renderConversation(); controls();
+        }
+        if(event!=='step') renderNav();
+      }
     }
+    if(!done) throw new Error('响应中断，正在核对已保存的步骤。');
+  } finally {
+    if(!done) await reader.cancel().catch(()=>{});
   }
-  if(!done)throw new Error('响应中断，请刷新查看已保存的步骤。');
 }
 $('chat').onsubmit=async e=>{
   e.preventDefault();
-  const q=$('compose').value.trim();
-  if(!q || busy || !thread)return;
-  busy=true; ++switchId; notice();
-  const row={question:q,mode:modelOn()?state.model:'tools',result:{status:'RUNNING',steps:[]}};
-  historyRows.push(row);
+  const q=$('compose').value.trim(), current=thread, model=modelOn();
+  if(!q || !current || $('go').disabled)return;
+  sending.add(current);
+  notice();
+  const row={thread:current,question:q,mode:model?state.model:'tools',result:{status:'QUEUED',steps:[]}};
   $('compose').value=''; $('compose').style.height='';
-  controls(); renderConversation();
+  controls();
   try {
-    const response=await api('run',{thread,question:q,model:modelOn()},true);
+    const response=await api('run',{thread:current,question:q,model},true);
     await consume(response,row);
-    state=await api('state');
-    renderNav();
   } catch(error) {
-    if(!activeId)$('compose').value=q;
-    try{historyRows=await api('history',{thread});renderConversation();}catch{}
-    showError(error);
+    if(current===thread) {
+      if(!row.id && !$('compose').value) $('compose').value=q;
+      showError(error);
+    } else if(!row.id && !drafts.get(current)) drafts.set(current,q);
   } finally {
-    busy=false;activeId='';controls();
-    if(matchMedia('(min-width:761px)').matches) $('compose').focus();
+    if(row.id) {
+      streams.delete(row.id);
+      peers?.postMessage('changed');
+    }
+    else sending.delete(current);
+    controls();
+    // The stream contains only our run. Other clients may have submitted
+    // earlier turns to this conversation, so also read the canonical history.
+    syncState(true).catch(showError);
   }
-};
-$('stop').onclick=async()=>{
-  if(!activeId)return;
-  $('stop').disabled=true;
-  try{await api('cancel',{thread,id:activeId});}catch(error){showError(error);}
 };
 refresh().catch(error=>{
   $('connection').className='down';

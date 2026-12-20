@@ -1,10 +1,10 @@
 # TaskPilot
 
-支持多步工具调用和来源追溯的 Java 通用 Agent 运行时。
+支持多会话并行、按轮取消、工具调用和来源追溯的 Java 通用 Agent 运行时。
 
 **从多份资料中找到依据，调用计算器得到结果，继续追问上一步的答案。每轮都可以展开工具参数、执行结果和原文。**
 
-[English](README.md) | 中文 · [快速开始](#快速开始) · [系统架构](#系统架构) · [审批流程](#审批流程)
+[English](README.md) | 中文 · [快速开始](#快速开始) · [系统架构](#系统架构) · [多会话演示](#多会话调度) · [审批流程](#审批流程)
 
 ![TaskPilot 使用本机模型查找两段资料并计算本月费用](assets/agent.png)
 
@@ -37,7 +37,65 @@ java -jar target/taskpilot.jar --ollama --temporary --port 0
 | [AgentTools](src/main/java/dev/taskpilot/AgentTools.java) | 注册六个只读工具，支持检索、段落读取、资料目录、小数计算、时区查询和 CSV 统计。 |
 | [KnowledgeIndex](src/main/java/dev/taskpilot/KnowledgeIndex.java) | 中文按相邻双字切分，英文按词切分，使用 BM25 排序。最多返回三个带文档号和段号的片段。 |
 
-网页通过 SSE 接收开始、步骤完成和结束事件。通用入口每轮最多执行 6 次工具调用，时间预算为 120 秒。引用校验能确认段落存在，重要结论仍需对照原文。
+网页通过 SSE 接收接纳、开始执行、步骤完成和结束事件。通用入口每轮最多执行 6 次工具调用，时间预算为 120 秒。引用校验能确认段落存在，重要结论仍需对照原文。
+
+## 多会话调度
+
+![使用测试模型并行运行两个对话，并在第一个对话排队追问](assets/conversations.png)
+
+左侧两个对话同时运行。第一个对话正在处理 `10+1`，下一轮 `20+2` 等待执行。第二个对话可以独立处理 `30+3`。切换对话时各自保留草稿，每轮都可以单独停止。
+
+### 90 秒演示
+
+运行 `mvn package` 后，在仓库根目录启动测试程序。它使用临时数据库，模拟模型在屏障处最多等待两分钟，方便手动操作。正式应用包不包含该测试程序。
+
+```powershell
+java -cp "target/taskpilot.jar;target/test-classes" dev.taskpilot.ConversationTest --demo
+```
+
+Linux 或 macOS 请将类路径分隔符 `;` 换为 `:`。
+
+1. 打开打印的本机地址，依次发送 `10+1` 和 `20+2`。第二轮会排队。
+2. 点击「新对话」并发送 `30+3`。此时两个执行槽位都在使用。
+3. 回到第一个对话，对第二轮点「取消排队」，再对第一轮点「停止」。切换到另一个对话并刷新网页。
+4. 在终端按回车放行。只有第二个对话收到 `33`。再按一次回车退出。
+
+### 执行与恢复
+
+- 工作区最多接纳 4 个未结束的任务，每个会话最多 2 个。最多 2 个会话并行执行，每个会话按提交顺序执行，调度器优先选择最早可运行的队首。超限时返回 HTTP 429，拒绝的请求不写入历史。
+- 接纳时固定资料库快照，到执行时才读取本会话最近 4 条已成功提交的问答。120 秒执行预算从开始运行时计算，排队时间单独记录。
+- `GET /api/agent/state` 返回容量限制 `limits` 和在途任务 `activeRuns`。`POST /api/agent/run` 的每条 SSE 事件都带 `thread` 和 `id`。通常依次收到 `start`、含 `waitMs` 的 `running`、零至六条 `step`、`finish`。排队时取消可从 `start` 直接进入 `finish`。
+- `POST /api/agent/cancel` 必须同时匹配对话和任务编号。取消与完成只有一个终态可以提交。运行中的任务被取消后，执行线程退出才释放槽位，迟到的步骤不会覆盖终态。
+- 网页断开后任务继续运行。刷新页面从 H2 恢复进度。服务重启后，排队和执行中的任务标为 `INTERRUPTED`，不会自动重试。调度仅限单进程，本地模型服务仍可能串行计算。
+
+### 复跑对照
+
+```sh
+git worktree add --detach ../taskpilot-before 5575262
+mvn -f ../taskpilot-before/pom.xml -DskipTests package
+python checks/compare_conversations.py --baseline ../taskpilot-before/target/taskpilot.jar
+python checks/conversation_browser.py
+```
+
+请将 JDK 21 加入 PATH。可选的浏览器测试依赖 Python Playwright 和 Chromium。[对照程序](checks/ConversationProbe.java)向四个会话提交 20 组突发请求，每组 6 个，最先进入模型的任务在屏障处等待。隔组取消第一轮，共主动取消 10 次。逐条记录保存在 `checks/evidence`。
+
+| 本机实测 | 接纳 | 拒绝 | 完成 | 取消 | 同时调用模型的峰值 | 等待 P95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 单任务版本（5575262） | 20 | 100 | 10 | 10 | 1 | 0.208 毫秒 |
+| 有界调度版本 | 80 | 40 | 70 | 10 | 2 | 6.864 毫秒 |
+
+两组均未观察到事件串流或误取消。等待时间从接纳后计至首次调用模拟模型，包含调度与读取历史的时间，已拒绝的请求不计入分位数。新版接纳了一部分旧版直接拒绝的任务，因此两个版本的延迟样本组成不同。环境为本机 H2 和模型替身，数据不能用于推断 Ollama 推理性能。
+
+### 重放并发事件
+
+完成 `mvn package` 后运行以下命令。生成脚本时需要使用新文件名。Linux 或 macOS 请将类路径分隔符换为 `:`。
+
+```powershell
+java -cp "target/taskpilot.jar;target/test-classes" dev.taskpilot.ScheduleReplay --seed 20261220 --steps 240 --out target/turns.trace
+java -cp "target/taskpilot.jar;target/test-classes" dev.taskpilot.ScheduleReplay --replay target/turns.trace
+```
+
+[ScheduleReplay](src/test/java/dev/taskpilot/ScheduleReplay.java)用独立屏障控制并发模型调用。四个会话使用 `submit A`、`disconnect C`、`cancel A 1`（队列下标从 0 开始）、`finish B`、`restart` 表示提交、断开事件读取、取消、放行和重启。先运行固定场景，随后按种子生成事件，最后放行剩余任务。脚本会记下收尾事件。每步对照独立的排队规则，核对最早可执行的会话、问答上下文、占用槽位、事件归属和持久历史。失败时输出截至出错位置的事件序列。重放控制事件顺序，操作系统的线程时序仍会变化。
 
 ## 审批流程
 
@@ -47,7 +105,7 @@ java -jar target/taskpilot.jar --ollama --temporary --port 0
 
 ## 适用范围与来源
 
-当前为单用户本机应用，通用入口一次接受一个运行任务。各会话共享本机资料库，请只导入适合该范围的内容。临时模式退出后清空数据库。持久化模式在 Windows 下保存到 `%LOCALAPPDATA%/TaskPilot`，其他系统保存到 `~/.taskpilot`。
+当前为单用户本机应用。各会话共享本机资料库，请只导入适合该范围的内容。临时模式退出后清空数据库。持久化模式在 Windows 下保存到 `%LOCALAPPDATA%/TaskPilot`，其他系统保存到 `~/.taskpilot`。
 
 离线构建可使用 `python build.py`。脚本使用 JDK 21 和本地 Maven 缓存中锁定版本的 13 个运行依赖，生成 `standalone/app/taskpilot.jar` 与同目录的 `lib`。[配套脚本](checks/agent_test.py)使用合成任务。
 

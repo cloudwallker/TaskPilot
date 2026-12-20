@@ -62,6 +62,11 @@ public final class AgentServer implements AutoCloseable {
         this(port, web, data, null);
     }
     AgentServer(int port, Path web, Path data, AgentPlanner.Engine engine) throws IOException, SQLException {
+        this(port, web, data, engine, null);
+    }
+
+    AgentServer(int port,Path web,Path data,AgentPlanner.Engine engine,AgentLoop.Model fixture)
+            throws IOException, SQLException {
         planner=new AgentPlanner(engine);
         // 启动时只读固定资源。用户请求不参与文件路径拼接。
         for (String path : ASSETS.keySet()) {
@@ -99,7 +104,9 @@ public final class AgentServer implements AutoCloseable {
                 server.bind(new InetSocketAddress("127.0.0.1", port), 32);
                 localAgent = engine instanceof AgentPlanner.Local ? new OllamaAgent() : null;
                 try {
-                    workspace = new AgentWorkspace(operations, localAgent, localAgent==null?null:localAgent.name());
+                    workspace = fixture==null
+                            ? new AgentWorkspace(operations, localAgent, localAgent==null?null:localAgent.name())
+                            : new AgentWorkspace(operations, fixture, "演示模型");
                 } catch (SQLException | RuntimeException e) {
                     if(localAgent!=null) localAgent.close();
                     server.stop(0);
@@ -119,6 +126,14 @@ public final class AgentServer implements AutoCloseable {
     String origin() { return "http://127.0.0.1:" + server.getAddress().getPort(); }
 
     @Override public void close() throws SQLException {
+        try {
+            workspace.shutdown();
+        } finally {
+            stopServer();
+        }
+    }
+
+    private void stopServer() throws SQLException {
         server.stop(1);
         executor.close();
         if(localAgent!=null) localAgent.close();
@@ -506,7 +521,7 @@ public final class AgentServer implements AutoCloseable {
             };
             return result==null?null:JSON.writeValueAsBytes(result);
         } catch(AgentWorkspace.Busy busy) {
-            throw new Problem(409,"已有任务在运行，请等待或先停止该任务");
+            throw new Problem(429,"当前对话或工作区已满，请等待任务完成后再试");
         } catch(IllegalArgumentException invalid) {
             throw new Problem(400,invalid.getMessage());
         }
@@ -521,7 +536,7 @@ public final class AgentServer implements AutoCloseable {
             workspace.execute(run,(event,value)->{
                 if(event.equals("start")) x.sendResponseHeaders(200,0);
                 var stream=x.getResponseBody();
-                byte[] data=JSON.writeValueAsBytes(Map.of("event",event,"value",value));
+                byte[] data=JSON.writeValueAsBytes(Map.of("event",event,"value",value,"id",run.id(),"thread",run.thread()));
                 stream.write(("event: "+event+"\ndata: ").getBytes(StandardCharsets.UTF_8));
                 stream.write(data);
                 stream.write('\n');
