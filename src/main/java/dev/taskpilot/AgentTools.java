@@ -77,52 +77,73 @@ public final class AgentTools {
         String[] parts=input.split("\\|",-1);
         if(parts.length!=2) throw new IllegalArgumentException("格式为 资料编号|列名");
         Document doc=index.document(parts[0].strip());
-        List<String> lines=doc.text().lines().filter(s->!s.isBlank()).toList();
-        if(lines.size()<2) throw new IllegalArgumentException("至少需要表头和一行数据");
-        var header=columns(lines.getFirst());
+        var records=csvRecords(doc.text());
+        if(records.size()<2) throw new IllegalArgumentException("至少需要表头和一行数据");
+        var header=records.getFirst().fields();
         int col=header.indexOf(parts[1].strip());
         if(col<0 || header.lastIndexOf(parts[1].strip())!=col)
             throw new IllegalArgumentException("找不到唯一的指定列");
         BigDecimal sum=BigDecimal.ZERO,min=null,max=null;
-        for(int n=1;n<lines.size();n++) {
-            var fields=columns(lines.get(n));
+        for(int n=1;n<records.size();n++) {
+            var record=records.get(n);
+            var fields=record.fields();
             if(fields.size()!=header.size() || !fields.get(col).matches("[+-]?[0-9]{1,24}(?:\\.[0-9]{1,12})?"))
-                throw new IllegalArgumentException("第 "+(n+1)+" 行的列数或数值无效");
+                throw new IllegalArgumentException("第 "+record.line()+" 行的列数或数值无效");
             var amount=new BigDecimal(fields.get(col));
             sum=sum.add(amount);
             min=min==null ? amount : min.min(amount);
             max=max==null ? amount : max.max(amount);
         }
-        int count=lines.size()-1;
+        int count=records.size()-1;
         String average=sum.divide(BigDecimal.valueOf(count),8,RoundingMode.HALF_EVEN).stripTrailingZeros().toPlainString();
         var source=index.read(doc.id());
         return new Value("["+source.ref()+"] "+doc.title()+" · "+header.get(col)+" 共 "+count+" 行，合计 "+sum.toPlainString()
                 +"，平均 "+average+"，最小 "+min.toPlainString()+"，最大 "+max.toPlainString(),List.of(source));
     }
 
-    // One physical line per record. Quoted commas and doubled quotes are valid.
-    private static List<String> columns(String line) {
-        var result=new ArrayList<String>();
+    private record CsvRecord(int line,List<String> fields) {}
+
+    private static List<CsvRecord> csvRecords(String text) {
+        // Normalize line endings and flush the last record even without a final newline.
+        String csv=text.replace("\r\n","\n").replace('\r','\n')+"\n";
+        var records=new ArrayList<CsvRecord>();
+        var fields=new ArrayList<String>();
+        int line=1,start=1;
         boolean quoted=false,closed=false;
         var value=new StringBuilder();
-        for(int i=0;i<line.length();i++) {
-            char c=line.charAt(i);
-            if(quoted && c=='"') {
-                if(i+1<line.length() && line.charAt(i+1)=='"'){value.append(c);i++;}
+        for(int i=csv.startsWith("\ufeff")?1:0;i<csv.length();i++) {
+            char c=csv.charAt(i);
+            if(c=='\n') {
+                line++;
+                if(quoted) {
+                    value.append(c);
+                    continue;
+                }
+                String last=value.toString().strip();
+                // A quoted empty field is a record, unlike a blank physical line.
+                if(!fields.isEmpty() || closed || !last.isEmpty()) {
+                    fields.add(last);
+                    records.add(new CsvRecord(start,fields));
+                    fields=new ArrayList<>();
+                }
+                start=line;
+                value.setLength(0);
+                closed=false;
+            } else if(quoted && c=='"') {
+                if(csv.charAt(i+1)=='"'){value.append(c);i++;}
                 else {quoted=false;closed=true;}
             } else if(!quoted && c==',') {
-                result.add(value.toString().strip());
+                fields.add(value.toString().strip());
                 value.setLength(0);
                 closed=false;
             } else if(closed) {
-                if(!Character.isWhitespace(c)) throw new IllegalArgumentException("CSV 引号格式无效");
+                if(!Character.isWhitespace(c)) throw new IllegalArgumentException("第 "+start+" 行的 CSV 引号格式无效");
             } else if(!quoted && c=='"') {
-                if(!value.isEmpty()) throw new IllegalArgumentException("CSV 列格式无效");
+                if(!value.isEmpty()) throw new IllegalArgumentException("第 "+start+" 行的 CSV 列格式无效");
                 quoted=true;
             } else value.append(c);
         }
-        if(quoted) throw new IllegalArgumentException("不支持未闭合引号或跨行字段");
-        result.add(value.toString().strip());
-        return result;
+        if(quoted) throw new IllegalArgumentException("第 "+start+" 行的 CSV 引号未闭合");
+        return records;
     }
 }

@@ -15,6 +15,26 @@ public final class AgentLoopTest {
         try { operation.run(); throw new AssertionError("invalid input accepted"); }
         catch (IllegalArgumentException expected) { checks++; }
     }
+    static AgentTools csv(String text) {
+        return AgentTools.standard(new KnowledgeIndex(List.of(new Document("D4","usage.csv",text))));
+    }
+    static void csvRecords() {
+        var tools=csv("\ufeff\"hours\",note\r\n12.5,\"first, \"\"quoted\"\"\r\n\r\nlast\"\r\n\r\n-2.5,other");
+        var result=tools.execute("table_stats","D4|hours");
+        check(result.text().contains("共 2 行，合计 10.0，平均 5，最小 -2.5，最大 12.5"));
+        check(result.sources().getFirst().ref().equals("D4.1"));
+        check(csv("name,hours\r\"a\rb\",2\rtest,\"4\"\r").execute("table_stats","D4|hours")
+                .text().contains("共 2 行，合计 6，平均 3"));
+        var broken=csv("hours,note\n\n1,\"part\ntwo\"\nno,invalid");
+        try {
+            broken.execute("table_stats","D4|hours");
+            throw new AssertionError("invalid number accepted");
+        } catch(IllegalArgumentException e) { check(e.getMessage().contains("第 5 行")); }
+        for(String bad:List.of("1,\"unclosed\n2,last", "1,\"closed\"extra", "1,he\"llo", "1,too,many", "1", "\"\",note"))
+            reject(() -> csv("hours,note\n"+bad).execute("table_stats","D4|hours"));
+        reject(() -> csv("hours,hours\n1,2").execute("table_stats","D4|hours"));
+        reject(() -> csv("hours\n\n  ").execute("table_stats","D4|hours"));
+    }
     public static void main(String[] args) throws Exception {
         var docs = List.of(new Document("D1","测试算力","离线编译每小时 7.5 元。"),
                            new Document("D2","季度计划","自动化测试运行 12 小时。"),
@@ -70,6 +90,7 @@ public final class AgentLoopTest {
         reject(() -> tools.execute("current_time","/something"));
         check(tools.execute("table_stats","D3|amount").text().contains("102.6"));
         reject(() -> tools.execute("table_stats","D3|missing"));
+        csvRecords();
         var fakeSource = new AgentLoop(f -> new Decision("answer","数据 [D66.5]",1,1), tools);
         check(!fakeSource.run("数据",List.of(),s -> {}).status().equals("DONE"));
         var follow = new AgentLoop(f -> new Decision("answer","继续沿用 [D1.1]",2,2), tools);
