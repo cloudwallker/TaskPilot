@@ -33,7 +33,7 @@ public final class WorkspaceTest {
             var r=w.start(thread,"宇宙快递",false);
             var actual=w.execute(r,(name,item)->events.add(name));
             check(actual.answer().contains("24") && actual.status().equals("DONE"));
-            check(events.equals(List.of("start","step","finish")));
+            check(events.equals(List.of("start","running","step","finish")));
             w.execute(w.start(thread,"读历史",true),(s,x)->{});
             check(seen.get()==1 && w.history(thread).size()==2);
             w.execute(w.start(other,"读历史",true),(s,x)->{});
@@ -42,8 +42,13 @@ public final class WorkspaceTest {
                 var run=w.start(thread,"wait",true);
                 var f=pool.submit(()->w.execute(run,(n,x)->{}));
                 check(entered.await(4,TimeUnit.SECONDS));
-                try { w.start(thread,"冲突",true); throw new AssertionError("concurrent run accepted"); }
+                var queued=w.start(thread,"先排队",true);
+                var second=pool.submit(()->w.execute(queued,(n,x)->{}));
+                check(!second.isDone());
+                try { w.start(thread,"冲突",true); throw new AssertionError("queue limit exceeded"); }
                 catch(AgentWorkspace.Busy busy) { checks++; }
+                check(w.cancel(thread,queued.id()));
+                check(second.get(5,TimeUnit.SECONDS).status().equals("CANCELLED"));
                 check(!w.cancel(other,run.id()));
                 check(w.cancel(thread,run.id()));
                 check(f.get(5,TimeUnit.SECONDS).status().equals("CANCELLED"));
@@ -53,7 +58,7 @@ public final class WorkspaceTest {
             w.start(other,"尚未完成",false);
         }
         try(var w = new AgentWorkspace(url,null,null)) {
-            check(w.history(thread).size()==3 && w.history(thread).getLast().result().status().equals("CANCELLED"));
+            check(w.history(thread).size()==4 && w.history(thread).getLast().result().status().equals("CANCELLED"));
             check(w.history(other).getLast().result().status().equals("INTERRUPTED"));
             check(w.history(thread).getFirst().result().steps().getFirst().sources().getFirst().title().equals("自定义文档"));
         }
