@@ -25,6 +25,8 @@ Open the printed loopback URL. The UI and built-in materials are in Chinese. Omi
 2. Ask `把上面算出的费用平均分成 3 份，用计算器算每一份。` The expected share is 102.
 3. Add your own UTF-8 TXT, Markdown or CSV file. In tool mode, `D3|hours` summarizes the hours column of the included table.
 
+CSV statistics count records, so a quoted note spanning several lines contributes one row. The parser accepts a UTF-8 BOM, commas and doubled quotes inside quoted fields. It skips blank lines between records. If a number or column count is invalid, the error points to the first line of that record in the imported text.
+
 ## Architecture
 
 | Component | What it owns |
